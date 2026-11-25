@@ -18,6 +18,13 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 | `WORKER_POLL_SECONDS` | `1` | How often the worker looks for jobs |
 | `JOB_MAX_ATTEMPTS` | `3` | Times a planning job is re-queued after restarts |
 
+## Command line (`python -m app.cli`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AIPTS_URL` | `http://localhost:8000` | Where the API runs |
+| `AIPTS_API_KEY` | falls back to `API_KEY` | Sent as `X-API-Key` |
+
 ## LLM
 
 | Variable | Default | Meaning |
