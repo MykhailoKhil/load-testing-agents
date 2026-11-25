@@ -100,6 +100,21 @@ docs/  scripts/
 
 See [TASKS.md](TASKS.md). Phases: Foundation, AI agents, Execution, Observability, AI analysis, Production readiness. The six-week estimate assumes one experienced engineer and that Locust, Prometheus and Kubernetes already exist. It is a guide, not a commitment.
 
+## Using it from the command line
+
+`python -m app.cli` wraps the REST API (`AIPTS_URL`, default `http://localhost:8000`; `AIPTS_API_KEY` or `API_KEY`):
+
+```
+python -m app.cli runs [--status pending_plan_approval]   # newest first
+python -m app.cli show perf-PERF-1                         # plan, SLA, review, result, findings, error
+python -m app.cli approve-plan perf-PERF-1 --by anna       # then approve-execution, start
+python -m app.cli report perf-PERF-1                       # the Markdown report
+python -m app.cli cancel perf-PERF-1                       # also stops a running test
+python -m app.cli stop-all                                 # emergency stop
+python -m app.cli audit|results|jobs|targets ...
+```
+`--by` is recorded in the audit log (default: your OS user). Errors print the server's message and exit with code 2. This is a convenience over the API, not a second source of authority: every rule is enforced by the server.
+
 ## Adding a service to test
 
 Services live in a JSON file, not in code: copy `config/targets.example.json`, set `TARGETS_FILE`, restart. Each entry has the base URL, limits, the name of the env var holding its secret, optional test users and OpenAPI document. A bad file stops startup with a message naming the target. Full reference: [docs/configuration.md](docs/configuration.md) (a test fails if a variable or target setting is missing from it).
