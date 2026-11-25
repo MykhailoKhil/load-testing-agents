@@ -1,4 +1,8 @@
-from sqlalchemy import create_engine
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
@@ -9,8 +13,29 @@ engine = create_engine(settings.DATABASE_URL)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
+def alembic_config(eng=None) -> Config:
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
+    cfg.attributes["engine"] = eng or engine
+    return cfg
+
+
+def migrate(eng=None) -> None:
+    """Bring the schema to the latest migration. A database made by the old create_all (tables, no
+    alembic_version) is adopted by stamping it, not re-created."""
+    eng = eng or engine
+    cfg = alembic_config(eng)
+    tables = set(inspect(eng).get_table_names())
+    if "test_runs" in tables and "alembic_version" not in tables:
+        command.stamp(cfg, "head")
+    command.upgrade(cfg, "head")
+
+
 def init_db() -> None:
-    Base.metadata.create_all(engine)
+    if engine.dialect.name == "sqlite":  # dev and tests: throwaway databases, no migration history needed
+        Base.metadata.create_all(engine)
+    else:
+        migrate()
 
 
 def get_session():

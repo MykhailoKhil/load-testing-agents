@@ -185,7 +185,8 @@ def test_real_scenario_login_once_then_cart_and_view(shop, tmp_path, monkeypatch
     r = lm.run_locust(spec(FLOW, stages=[{"duration_seconds": 5, "target_tps": 2}]), shop, tmp_path)
     assert r["failures"] == 0 and r["steps"]["add"]["requests"] > 2
     assert r["steps"]["login"]["requests"] == 2  # once per virtual user, not once per iteration
-    assert r["steps"]["view"]["requests"] == r["steps"]["add"]["requests"]
+    # the run can stop between add and view of the last iteration of each user, so allow a gap of one per user
+    assert 0 < r["steps"]["view"]["requests"] <= r["steps"]["add"]["requests"] <= r["steps"]["view"]["requests"] + 2
     assert set(Shop.logins) == {"a@x", "b@x"} and r["user_pool"] == {"rows": 2, "peak_virtual_users": 2}
 
 

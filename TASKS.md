@@ -7,7 +7,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 ## Phase 1 - Foundation (week 1)
 - [x] Monorepo skeleton, `pyproject.toml`, Dockerfile, `docker-compose.yaml` (lock file + Makefile still open)
 - [x] FastAPI app, settings, API-key authentication
-- [~] PostgreSQL schema verified on Postgres 16 via docker compose (tables from `create_all`, JSON columns, restart persistence); Alembic migrations and the extra tables still open: `services`, `test_runs`, `test_plans`, `test_approvals`, `test_executions`, `test_metrics`, `test_baselines`, `agent_runs`, `test_artifacts`, `performance_findings`
+- [x] PostgreSQL schema via Alembic migrations (`app/db/migrations`, run at startup on non-SQLite; an old create_all database is adopted by stamping; a test fails if models and migrations drift). Verified on Postgres 16, fresh and adopted. Still open: `services`, `test_plans`, `test_executions`, `test_metrics`, `agent_runs`, `test_artifacts`, `performance_findings` tables
 - [ ] Redis + Celery worker (long workflows never run inside an HTTP request)
 - [x] Test Run API: create, get, plan
 - [x] `TestRunSpec` + Pydantic schemas, execution policy (`validate_execution_policy`) with per-environment/per-target limits (`app/schemas/execution_spec.py`, `app/execution/policy.py`, 8 unit tests)
