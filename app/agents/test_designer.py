@@ -12,7 +12,8 @@ Return test_type, stages (duration_seconds, target_tps, ramp: true to move linea
 stage's TPS; use stages for warm-up, ramp-up, steady state, cool-down), workers and a short rationale. If the requirements ask for sinusoidal or spike load, return `profile` (kind sine or spike, base_tps,
 peak_tps, duration_seconds, period_seconds for sine, spike_seconds for spike) instead of stages.
 Do not return SLA values; they come from the requirements.
-target_tps means scenario iterations per second. Use only numbers supported by the requirements. HARD LIMITS (the plan is rejected if exceeded):
+If the requirements contain workload_notes, follow them exactly: the shape, the peak and the total duration
+(for example a 2-minute spike test is 120 seconds, not more). target_tps means scenario iterations per second. Use only numbers supported by the requirements. HARD LIMITS (the plan is rejected if exceeded):
 - target_tps in every stage <= {max_tps}
 - sum of all stage duration_seconds <= {max_duration}
 - workers <= {max_workers}

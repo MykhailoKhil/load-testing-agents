@@ -27,3 +27,4 @@ build/
 graphify-out/
 *.db
 artifacts/
+evals/results/

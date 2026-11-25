@@ -20,6 +20,8 @@ class RequirementsSchema(BaseModel):
     request_body: dict | None = None  # JSON example from the issue; may use {{uuid}}, {{seq}}, {{int:1-9}}, {{choice:a|b}}
     query_params: dict[str, str] = Field(default_factory=dict)
     headers: dict[str, str] = Field(default_factory=dict)  # never credentials: auth is configured per target
+    # The load shape and duration exactly as the issue words them (ramp, sine, burst, "for 3 minutes").
+    workload_notes: str | None = None
     authentication: str | None = None
     test_data: str | None = None
     # Anything the Jira text did not say. Never guessed.

@@ -33,6 +33,12 @@ name, method, path, request (query/body/headers), extract (variable name -> dott
 (header "Authorization": "Bearer {{{{var:token}}}}"), {{{{uuid}}}}, {{{{seq}}}}, {{{{int:1-9}}}}, {{{{choice:a|b}}}}.
 Never write literal passwords, tokens or API keys. For a single endpoint leave `steps` empty.
 
+expected_tps is the HIGHEST rate the issue asks for: for a range ("between 20 and 100 TPS") or a burst
+("normally 20, a burst of 200") that is the peak (100, 200), not the base. Put the requested load shape
+and duration in workload_notes, in the issue's own words (ramp, sine, spike, "for 3 minutes", "2 minutes in total").
+If the issue names an endpoint that is not in the catalog, still list it exactly as written in `endpoints`
+or `steps`: the system rejects unknown endpoints with a clear message, so do not drop it or swap in another.
+
 Extract: service, endpoints (method, path), request_body (JSON example if given), query_params, headers
 (never credentials or tokens), expected TPS, SLA (p95/p99 ms, max error rate),
 authentication, test data needs, missing_info."""

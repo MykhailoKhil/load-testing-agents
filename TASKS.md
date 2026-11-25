@@ -52,7 +52,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 ## Phase 6 - Production readiness (week 6)
 - [ ] RBAC, audit log of all agent and user actions, no secrets in logs
 - [ ] Retry/recovery, platform self-monitoring
-- [ ] Agent evaluation suite: 30-50 historical scenarios (requirements accuracy, workload accuracy, script correctness, RCA accuracy, hallucination, approval enforcement, restart recovery)
+- [~] Agent evaluation suite: 12 cases, `python -m app.evals` (requirements accuracy, no invented SLA, refusal on missing data, injection, credential leakage, limits, sine/spike, made-up endpoint); 12/12 on the last run through OmniRoute. Open: 30-50 cases from real Jira issues, RCA accuracy, running it in CI against a model
 - [x] GitHub Actions CI: tests on push/PR (`.github/workflows/ci.yml`); lint, type check, container build/scan and deploy stay open (no deploy planned yet)
 - [ ] (deferred, no cloud spend for now) Terraform / Kubernetes manifests (control-plane, execution-plane, monitoring)
 - [ ] Runbooks in `docs/`
