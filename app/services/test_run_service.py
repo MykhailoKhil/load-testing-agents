@@ -14,8 +14,9 @@ from app.execution.policy import TARGETS
 from app.monitoring.prometheus import PrometheusClient
 from app.analysis.review import review_plan, summarize
 from app.services.context import confluence_context
-from app.redact import redact, safe_error
+from app.redact import redact_json, safe_error
 from app.services.metadata import build_metadata
+from app.services.jira_format import failure_comment, plan_comment, report_comment
 from app.services.notify import notify_jira
 from app.services.report import build_report
 from app.services.baseline import detect_regression, get_baseline
@@ -34,10 +35,10 @@ def artifact_dir(run_id: str) -> Path:
     return out
 
 
-def _notify(db, run_id: str, issue_key: str | None, text: str) -> None:
+def _notify(db, run_id: str, issue_key: str | None, content: str | dict) -> None:
     """Tell the Jira issue what happened. A notification failure is logged, never fatal."""
     try:
-        if notify_jira(issue_key, redact(text)):
+        if notify_jira(issue_key, redact_json(content)):
             db.add(AuditLog(run_id=run_id, actor="system", action="jira-comment"))
     except Exception as e:
         db.add(AuditLog(run_id=run_id, actor="system", action=f"jira-comment-failed: {type(e).__name__}"[:100]))
@@ -63,15 +64,9 @@ def plan_run(run_id: str, jira_issue: str, issue_text: str, llm: LLM) -> None:
             run.status, run.error, action = "failed", safe_error(e), "plan-failed"
         db.add(AuditLog(run_id=run_id, actor="system", action=action))
         if run.status == "pending_plan_approval":
-            s = run.spec
-            _notify(db, run_id, jira_issue,
-                    f"Test plan ready for {s['service']} ({s['environment']}): "
-                    f"{s['method']} {s['path']}, peak {max(x['target_tps'] for x in s['stages'])} tps, "
-                    f"{sum(x['duration_seconds'] for x in s['stages'])}s. Run id: {run_id}. "
-                    f"Approve via POST /api/v1/test-runs/{run_id}/approve-plan."
-                    + (f" Notes: {'; '.join(notes)}." if notes else "") + " " + summarize(run.review))
+            _notify(db, run_id, jira_issue, plan_comment(run_id, TestRunSpec.model_validate(run.spec), run.review, notes))
         else:
-            _notify(db, run_id, jira_issue, f"Test planning failed for {run_id}: {run.error}")
+            _notify(db, run_id, jira_issue, failure_comment("Test planning failed", run_id, run.error))
         db.commit()
 
 
@@ -160,7 +155,7 @@ def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=
             return
         db.add(AuditLog(run_id=run_id, actor="system", action=action))
         if run.status == "finished" and run.report:
-            _notify(db, run_id, run.jira_issue, run.report)
+            _notify(db, run_id, run.jira_issue, report_comment(run_id, TestRunSpec.model_validate(run.spec), run.result))
         elif run.status == "failed":
-            _notify(db, run_id, run.jira_issue, f"Performance test {run_id} failed: {run.error}")
+            _notify(db, run_id, run.jira_issue, failure_comment("The load test failed", run_id, run.error))
         db.commit()

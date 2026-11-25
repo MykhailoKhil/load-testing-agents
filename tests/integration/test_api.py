@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.db import session as dbs  # noqa: E402
 from app.execution.locust import template_hash  # noqa: E402
+from app.services.jira_format import flatten  # noqa: E402
 from app.db.models import Base, TestRun  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -286,7 +287,7 @@ def test_finished_run_posts_report_to_its_jira_issue(c, monkeypatch):
             c.post(f"/api/v1/test-runs/j1/{step}", json=WHO, headers=H)
     finally:
         app.dependency_overrides.clear()
-    assert comments and comments[-1][0] == "PERF-9" and "# Performance report" in comments[-1][1]
+    assert comments and comments[-1][0] == "PERF-9" and "SLA PASSED" in flatten(comments[-1][1]) and comments[-1][1]["type"] == "doc"
 
 
 def test_template_edit_after_plan_voids_the_approval(c, monkeypatch):

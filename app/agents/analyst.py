@@ -5,8 +5,9 @@ from app.schemas.analysis import AnalysisSchema
 
 PROMPT = """You are a senior performance engineer. Explain these performance test facts to a colleague.
 Rules: use only the numbers below, never invent metrics; findings are hypotheses, not confirmed
-root causes; do not add findings that are not listed. Reply with a short summary and up to 5
-follow-up experiments.
+root causes; do not add findings that are not listed. Reply with a summary of at most 4 short sentences
+(under 600 characters, plain words, no repetition of the numbers already in the tables) and up to 4
+follow-up experiments, each one sentence.
 
 Facts (JSON):
 {facts}"""

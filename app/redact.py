@@ -38,3 +38,14 @@ def redact(text: str) -> str:
 def safe_error(e: BaseException, limit: int = 1000) -> str:
     """'ExceptionType: message' with credentials removed, for storing and showing to people."""
     return redact(f"{type(e).__name__}: {e}")[:limit]
+
+
+def redact_json(obj):
+    """redact() over every string inside a nested dict/list (an ADF document, for example)."""
+    if isinstance(obj, str):
+        return redact(obj)
+    if isinstance(obj, list):
+        return [redact_json(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: redact_json(v) for k, v in obj.items()}
+    return obj

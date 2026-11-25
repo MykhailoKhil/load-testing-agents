@@ -8,6 +8,7 @@ from tests.integration.test_api import H, c  # noqa: F401  (shared fixtures)
 from app.api.routes.webhooks import get_llm
 from app.main import app
 from app.schemas.requirements import Endpoint, RequirementsSchema
+from app.services.jira_format import flatten
 from app.schemas.test_plan import TestPlanSchema
 
 
@@ -111,7 +112,7 @@ def test_jira_gets_comments_for_plan_and_report_and_failures_are_harmless(c, mon
     comments = []
     monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append((key, text)) or True)
     hook(c, FakeLLM(GOOD))
-    assert comments[0][0] == "PERF-1" and "Test plan ready" in comments[0][1] and "approve-plan" in comments[0][1]
+    assert comments[0][0] == "PERF-1" and "Test plan ready" in flatten(comments[0][1]) and "approve-plan" in flatten(comments[0][1])
 
     def boom(key, text):
         raise RuntimeError("jira down")
@@ -185,7 +186,7 @@ def test_openapi_checks_the_plan_and_reports_what_it_filled(c, monkeypatch):
     monkeypatch.setitem(agent.TARGETS, "orders-api", TargetPolicy(
         t.base_url, t.allowed_environments, t.max_tps, t.max_duration_seconds, t.max_workers, openapi_url=doc))
     comments = []
-    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
+    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(flatten(text)) or True)
 
     ok = [Step(name="add", method="POST", path="/cart/items")]  # no body: the document supplies it
     hook(c, FakeLLM(GOOD.model_copy(update={"steps": ok})))
@@ -210,7 +211,7 @@ def test_confluence_text_reaches_the_prompt_and_the_jira_note(c, monkeypatch):
             return super().structured_output(prompt, schema)
 
     monkeypatch.setattr(svc, "confluence_context", lambda text: ("## Perf plan\np95 below 300 ms", ["read Confluence page 'Perf plan'"]))
-    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
+    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(flatten(text)) or True)
     hook(c, Spy(GOOD))
     assert "p95 below 300 ms" in seen[0] and "Confluence page 'Perf plan'" in comments[0]
 
@@ -243,7 +244,7 @@ def test_the_plan_review_is_stored_shown_on_the_run_and_posted_to_jira(c, monkey
     from app.services import test_run_service as svc
 
     comments = []
-    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
+    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(flatten(text)) or True)
     hook(c, FakeLLM(GOOD))  # the fake plan jumps to 100 tps with no warm-up
     run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
     assert isinstance(run["review"], list) and all({"severity", "check", "message"} <= set(r) for r in run["review"])

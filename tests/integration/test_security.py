@@ -6,6 +6,7 @@ import pytest
 from app.api.routes.webhooks import MAX_WEBHOOK_BYTES
 from app.config import settings
 from app.redact import redact, safe_error
+from app.services.jira_format import flatten
 from tests.integration.test_api import H, SPEC, WHO, c, make  # noqa: F401  (c is the shared fixture)
 from tests.integration.test_jira_flow import GOOD, FakeLLM, hook
 
@@ -87,7 +88,7 @@ def test_a_failed_plan_with_a_key_in_the_error_does_not_store_or_post_it(c, monk
     from app.services import test_run_service as svc
 
     comments = []
-    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
+    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(flatten(text)) or True)
 
     class Leaky(FakeLLM):
         def structured_output(self, prompt, schema):
