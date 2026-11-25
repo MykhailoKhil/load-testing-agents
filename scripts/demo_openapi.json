@@ -1,0 +1,31 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Demo shop", "version": "1"},
+  "paths": {
+    "/auth/login": {"post": {
+      "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Login"}}}},
+      "responses": {"200": {"description": "ok"}, "401": {"description": "bad credentials"}}}},
+    "/cart/items": {"post": {
+      "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/CartItem"}}}},
+      "responses": {"201": {"description": "created"}}}},
+    "/cart/{cartId}": {"get": {
+      "parameters": [{"name": "cartId", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "responses": {"200": {"description": "ok"}}}},
+    "/payments": {"post": {
+      "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Payment"}}}},
+      "responses": {"201": {"description": "paid"}}}},
+    "/api/orders": {"post": {
+      "parameters": [{"name": "source", "in": "query", "required": true, "schema": {"type": "string", "enum": ["loadtest"]}}],
+      "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}},
+      "responses": {"201": {"description": "created"}}}}
+  },
+  "components": {"schemas": {
+    "Login": {"type": "object", "required": ["email", "password"], "properties": {
+      "email": {"type": "string", "format": "email"}, "password": {"type": "string"}}},
+    "CartItem": {"type": "object", "required": ["product_id", "qty"], "properties": {
+      "product_id": {"type": "string"}, "qty": {"type": "integer", "minimum": 1, "maximum": 3}}},
+    "Payment": {"type": "object", "properties": {"cart_id": {"type": "string"}, "card_token": {"type": "string", "example": "tok_test_visa"}}},
+    "Order": {"type": "object", "required": ["customer_id", "quantity"], "properties": {
+      "customer_id": {"type": "string", "format": "uuid"}, "quantity": {"type": "integer", "minimum": 1, "maximum": 5}}}
+  }}
+}

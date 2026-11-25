@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: aipts
+      POSTGRES_PASSWORD: aipts
+      POSTGRES_DB: aipts
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aipts"]
+      interval: 3s
+      retries: 10
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://aipts:aipts@db:5432/aipts
+      API_KEY: ${API_KEY:?set API_KEY}
+    ports: ["8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy

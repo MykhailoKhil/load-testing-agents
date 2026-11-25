@@ -1,0 +1,25 @@
+[project]
+name = "ai-performance-platform"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "langgraph",
+    "openai",
+    "anthropic",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+norecursedirs = ["locust"]  # Locust templates are not tests (gevent patching)
+
+[tool.setuptools.packages.find]
+include = ["app*"]

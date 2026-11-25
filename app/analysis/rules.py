@@ -1,0 +1,77 @@
+"""Deterministic findings. Plain Python reads the numbers; the LLM only explains them later.
+
+Every finding is a hypothesis with evidence, never a confirmed root cause.
+"""
+from app.execution.locust import DEFAULT_MAX_ERROR_RATE
+from app.schemas.execution_spec import TestRunSpec
+
+THROTTLING_HIGH = 0.25  # shortcut: fixed threshold, tune with real data
+RPS_SHORTFALL = 0.80
+
+
+def _planned_avg_tps(spec: TestRunSpec) -> float:
+    total = sum(s.duration_seconds for s in spec.stages)
+    return sum(s.target_tps * s.duration_seconds for s in spec.stages) / total
+
+
+def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
+    findings = []
+
+    def add(severity, title, evidence, hypothesis, next_steps):
+        findings.append({"severity": severity, "title": title, "evidence": evidence,
+                         "hypothesis": hypothesis, "next_steps": next_steps})
+
+    sla = result.get("sla", {})
+    limits = {"p95": (result["p95_ms"], spec.sla.p95_ms, "ms"),
+              "p99": (result["p99_ms"], spec.sla.p99_ms, "ms"),
+              "error_rate": (result["error_rate"], spec.sla.error_rate if spec.sla.error_rate is not None else DEFAULT_MAX_ERROR_RATE, "")}
+    for name, ok in sla.get("checks", {}).items():
+        if not ok:
+            got, limit, unit = limits[name]
+            add("high", f"SLA violated: {name}", [f"measured {got:g}{unit}, limit {limit:g}{unit}"],
+                None, ["Compare with the baseline run", "Check infrastructure metrics for the same window"])
+
+    base = result.get("baseline") or {}
+    if base.get("regression"):
+        add("high", "Regression vs baseline",
+            [f"p95 change {base['p95_change']:+.0%}", f"throughput change {base['rps_change']:+.0%}",
+             f"error rate delta {base['error_rate_delta']:+.4f}"] + base["flags"],
+            None, ["Diff the application version and configuration against the baseline run",
+                   "Repeat the test to rule out noise"])
+
+    infra = result.get("infrastructure") or {}
+    degraded = bool(findings)
+    throttle = infra.get("cpu_throttling_ratio")
+    if throttle is not None and throttle > THROTTLING_HIGH and degraded:
+        add("medium", "CPU throttling coincides with degradation",
+            [f"throttling ratio {throttle:.0%} (threshold {THROTTLING_HIGH:.0%})"],
+            "CPU limits may be constraining request processing",
+            ["Inspect CPU limits", "Take a CPU profile under load", "Repeat with higher CPU limits"])
+    if (infra.get("pod_restarts") or 0) > 0:
+        add("high", "Pod restarts during the test", [f"{infra['pod_restarts']:g} restart(s)"],
+            "Application instability (OOM kill or crash) under load",
+            ["Check pod events and previous container logs", "Check memory limits"])
+
+    planned = _planned_avg_tps(spec) * spec.iteration_requests()  # requests/s, as Locust reports
+    if result["rps"] < RPS_SHORTFALL * planned:
+        add("medium", "Throughput below plan",
+            [f"achieved {result['rps']:.1f} rps, planned average {planned:.1f} tps"],
+            "Either the target is saturated or the load generator is the limit",
+            ["Check load-generator CPU and network", "Check target saturation metrics"])
+
+    pool = result.get("user_pool")
+    if pool and pool["rows"] < pool["peak_virtual_users"]:
+        add("info", "Test accounts reused",
+            [f"{pool['rows']} accounts for up to {pool['peak_virtual_users']} virtual users"],
+            "Several virtual users share an account; if the system limits concurrent sessions or locks carts, results are skewed",
+            ["Add more test accounts to the users file"])
+    for name, st in (result.get("steps") or {}).items():
+        if st["failures"] and st["failures"] == st["requests"] and len(result["steps"]) > 1:
+            add("high", f"Step always fails: {name}", [f"{st['failures']} of {st['requests']} requests failed"],
+                "Later steps that depend on it never ran; check the endpoint, credentials and test data",
+                ["Run this step alone against the target", "Check the test accounts"])
+    if not infra:
+        add("info", "No infrastructure data",
+            ["no infrastructure metrics for this run"] + ([result["infrastructure_error"]] if result.get("infrastructure_error") else []),
+            None, ["Set PROMETHEUS_URL and the target's namespace/pod regex"])
+    return findings

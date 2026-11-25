@@ -1,0 +1,28 @@
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://aipts:aipts@localhost:5432/aipts")
+# Shared API key for the control plane. Empty means every request is rejected (fail closed).
+API_KEY = os.getenv("API_KEY", "")
+# HMAC secret configured on the Jira webhook. Empty means every webhook is rejected (fail closed).
+JIRA_WEBHOOK_SECRET = os.getenv("JIRA_WEBHOOK_SECRET", "")
+# Set FAKE_LLM=1 to use canned LLM answers (local demo only, never in a shared environment).
+FAKE_LLM = os.getenv("FAKE_LLM") == "1"
+# openai (also OmniRoute / any OpenAI-compatible gateway via OPENAI_BASE_URL) or anthropic
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
+# Where run artifacts (locust CSV/HTML/log) are written.
+ARTIFACTS_DIR = os.getenv("ARTIFACTS_DIR", "artifacts")
+# Prometheus base URL. Empty means infrastructure metrics are skipped.
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "")
+# Global safety budget across concurrently running tests.
+MAX_PARALLEL_RUNS = int(os.getenv("MAX_PARALLEL_RUNS", "1"))
+MAX_TOTAL_TPS = int(os.getenv("MAX_TOTAL_TPS", "5000"))
+# Jira REST access for posting comments back. Any empty value disables notifications.
+JIRA_BASE_URL = os.getenv("JIRA_BASE_URL", "")  # e.g. https://yourco.atlassian.net
+JIRA_EMAIL = os.getenv("JIRA_EMAIL", "")
+JIRA_API_TOKEN = os.getenv("JIRA_API_TOKEN", "")
+# How long a plan/execution approval stays valid.
+APPROVAL_TTL_SECONDS = int(os.getenv("APPROVAL_TTL_SECONDS", "86400"))
+# Confluence (read-only) for pages linked from a Jira issue. Any empty value disables it.
+CONFLUENCE_BASE_URL = os.getenv("CONFLUENCE_BASE_URL", "")  # e.g. https://yourco.atlassian.net
+CONFLUENCE_EMAIL = os.getenv("CONFLUENCE_EMAIL", "")
+CONFLUENCE_API_TOKEN = os.getenv("CONFLUENCE_API_TOKEN", "")

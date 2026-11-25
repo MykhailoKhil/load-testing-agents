@@ -1,0 +1,83 @@
+# Implementation Tasks
+
+First success criterion: one Jira task goes through the full cycle to an automatically created performance report, with no hand-written test scenario.
+
+Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
+
+## Phase 1 - Foundation (week 1)
+- [x] Monorepo skeleton, `pyproject.toml`, Dockerfile, `docker-compose.yaml` (lock file + Makefile still open)
+- [x] FastAPI app, settings, API-key authentication
+- [ ] PostgreSQL schema + Alembic: `services`, `test_runs`, `test_plans`, `test_approvals`, `test_executions`, `test_metrics`, `test_baselines`, `agent_runs`, `test_artifacts`, `performance_findings`
+- [ ] Redis + Celery worker (long workflows never run inside an HTTP request)
+- [x] Test Run API: create, get, plan
+- [x] `TestRunSpec` + Pydantic schemas, execution policy (`validate_execution_policy`) with per-environment/per-target limits (`app/schemas/execution_spec.py`, `app/execution/policy.py`, 8 unit tests)
+- [x] Approval API (approve-plan, approve-execution, reject, cancel), bound to spec fingerprint (approval expiry via `APPROVAL_TTL_SECONDS`, default 24h; approvals also bound to the Locust template hash)
+- **Done when:** Control Plane runs locally and policy rejects out-of-limit specs (unit tests).
+
+## Phase 2 - AI agents (week 2)
+- [x] OpenAI client with structured output + Pydantic validation (`app/ai/client.py`; real API call untested)
+- [x] Jira webhook endpoint (HMAC signature, one run per issue, label filter); REST client for posting comments still open
+- [x] Requirements Agent (reports missing info)
+- [x] Test Designer Agent (Test Plan)
+- [x] LangGraph graph + `PerformanceState` (Requirements -> Designer); PostgreSQL checkpointer + `interrupt()` still open
+- [ ] Post plan link + approval status to Jira
+- **Done when:** Jira task -> AI Test Plan -> approval, workflow survives a service restart.
+
+## Phase 3 - Execution (week 3)
+- [ ] Script Generator (Locust from controlled templates, committed to Git)
+- [ ] Reviewer Agent + static checks (assertions, correlation, data uniqueness, matches plan)
+- [x] Workload adapter: spec stages -> Locust `LoadShape` (step stages only; users == TPS at 1 rps/user); ramp, sine, spike, arrival-rate still open
+- [~] Execution API: `/start` + `/results` with a local Locust subprocess runner (`app/execution/locust.py`); Kubernetes Job + master/workers still open
+- [ ] Execution namespace isolation (ResourceQuota, LimitRange, NetworkPolicy, node pool)
+- [ ] Artifact collection to Spaces (stats.csv, failures.csv, report.html, metadata.json with SHAs/digest)
+- [x] Execution approval gate + `/start` re-validation, max parallel runs, global TPS budget, cancel of a running test, `/stop-all` (auto-abort on live thresholds and cross-process stop still open)
+- **Done when:** approved plan runs on staging and artifacts are stored.
+
+## Phase 4 - Observability (week 4)
+- [x] Prometheus client + whitelisted queries (`app/monitoring/prometheus.py`; tested with a mocked Prometheus only, verify metric names/labels in your cluster; DB/pool metrics still open)
+- [~] Metrics aggregation: one summary per run stored in `result.infrastructure`; problem-interval time series still open
+- [x] Baseline storage, `/set-baseline` and `/baselines/{service}`
+- [x] Regression detection in plain Python (only runs with the same workload are compared; app version/config/data checks still open)
+- [x] SLA validation in plain Python
+- [ ] Load-generator saturation checks (CPU, network, dropped iterations, actual vs target TPS)
+- **Done when:** a run produces a metrics summary and regression verdict vs baseline.
+
+## Phase 5 - AI analysis (week 5)
+- [x] Deterministic hypothesis rules (`app/analysis/rules.py`)
+- [~] Analyst Agent: LLM explains code-computed findings (no tool calling, no invented findings); RCA with metric tools still open
+- [x] Report: Markdown report built by code + `/report` endpoint + artifacts file + Jira comments for plan-ready, report and failures (REST client tested with a mock, never against a real Jira); Confluence page and Slack still open
+- [~] Findings stored inside `result.findings` (separate table still open)
+- **Done when:** the full Jira -> report cycle works on staging.
+
+## Phase 6 - Production readiness (week 6)
+- [ ] RBAC, audit log of all agent and user actions, no secrets in logs
+- [ ] Retry/recovery, platform self-monitoring
+- [ ] Agent evaluation suite: 30-50 historical scenarios (requirements accuracy, workload accuracy, script correctness, RCA accuracy, hallucination, approval enforcement, restart recovery)
+- [x] GitHub Actions CI: tests on push/PR (`.github/workflows/ci.yml`); lint, type check, container build/scan and deploy stay open (no deploy planned yet)
+- [ ] (deferred, no cloud spend for now) Terraform / Kubernetes manifests (control-plane, execution-plane, monitoring)
+- [ ] Runbooks in `docs/`
+- **Done when:** MVP is ready for controlled use.
+
+## Local realism (done / open)
+- [x] Request template: query, JSON body, headers with `{{uuid}}`, `{{seq}}`, `{{int:a-b}}`, `{{choice:..}}`
+- [x] Per-target auth (bearer / custom header) from an env var; plans cannot carry credentials
+- [x] Strict demo target (auth, body, query, duplicate-id checks)
+- [x] Login step with token extraction (`once`), per-step results, scenario policy (request rate, sandbox payments, users file)
+- [ ] OAuth refresh, 2FA, request signing
+- [x] Multi-step scenarios (sequential steps only; no branching, loops or weighted scenarios)
+- [x] Per-user test accounts from a CSV (`{{user.column}}`)
+- [x] OpenAPI (Swagger): validate endpoints, draft bodies/query/expected statuses (JSON only)
+- [x] API catalog in the Requirements prompt; Confluence pages linked from the issue as untrusted context (read-only, host allowlist)
+- [ ] YAML OpenAPI specs; Confluence page publishing (reports)
+
+## Later
+- [ ] Performance Knowledge Base (past findings, root causes, fixes feed the analyst)
+- [ ] Production-test policy with explicit separate approval
+- [ ] Separate execution cluster
+
+## Avoid
+- Separate microservice per agent
+- AI-run arbitrary Python/shell
+- Raw Prometheus time series into the LLM
+- AI doing numeric calculations
+- Agents changing infrastructure (analyse and recommend only)

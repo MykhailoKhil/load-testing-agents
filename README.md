@@ -1,0 +1,158 @@
+# AI Performance Testing System (AIPTS)
+
+Platform that automates the performance-testing cycle: a Jira task goes in, a Locust load test runs against an approved target, Prometheus metrics are analysed, and a report comes back to Jira.
+
+**Principle:** AI drives the process but has no unrestricted access to infrastructure. A human approves the Test Plan and the execution. The AI produces a validated `TestRunSpec`; the Execution Plane enforces policy and never trusts the AI.
+
+- Stack: Python, FastAPI, LangGraph, OpenAI API, Pydantic, PostgreSQL, Redis + Celery, Locust, Kubernetes, Prometheus/Grafana, DO Spaces (S3), GitHub Actions (CI).
+- Autonomy: semi-autonomous (two approval gates).
+
+## Architecture
+
+```
+Jira / GitHub trigger
+        |
+   FastAPI (Control Plane)  -- webhooks, REST API, approvals, queue
+        |
+   LangGraph orchestrator   -- shared workflow state, checkpointed in PostgreSQL
+        |
+ Requirements -> Test Designer -> [approve plan] -> Script Generator -> Reviewer
+        -> [approve execution] -> Execution -> Analyst/RCA -> Reporting
+        |
+   Execution Plane: K8s Job -> Locust master/workers -> artifacts (Spaces)
+   Observability:   Prometheus (whitelisted PromQL) -> Metrics Aggregator
+   Storage:         PostgreSQL (metadata, baselines, findings), Spaces (artifacts)
+```
+
+Control Plane and Execution Plane are separate: the AI service never generates load itself.
+
+### Agents
+
+Agents are Python modules (LangGraph nodes) in one service, not microservices. They exchange a shared state, never free text. Every LLM output is validated with Pydantic.
+
+| Agent | Input | Output |
+|---|---|---|
+| Requirements | Jira issue, OpenAPI | Normalized requirements JSON, missing info |
+| Test Designer | Requirements | Test Plan (workload, SLA, test type) |
+| Script Generator | Test Plan | Versioned Locust script in Git |
+| Reviewer | Script + plan | Review report, pass/fail |
+| Execution | Approved `TestRunSpec` | K8s Job, artifacts |
+| Analyst / RCA | Locust results + Prometheus summary + baseline | Findings with evidence and hypotheses |
+| Reporting | Analysis | Markdown/HTML report, Jira comment, Confluence page |
+
+### Safety rules
+
+- Two approvals: Test Plan, then Execution. An approval is bound to plan hash, workload, target and script commit SHA; changing any invalidates it.
+- Execution Engine re-validates limits itself: target allowlist, `max_tps`, `max_duration_seconds`, `max_workers`, allowed environments. DEV/STAGING by default; prod needs a separate policy.
+- AI never runs shell commands or arbitrary Python; only approved Git commits run, via a fixed Execution API.
+- LLM gets only whitelisted metrics/queries and aggregated summaries, not raw time series.
+- TPS, percentiles, regression %, SLA checks are computed in plain Python. Locust, Prometheus and PostgreSQL are the source of truth; AI only interprets.
+- No secrets in agent logs. Audit log for all agent and user actions. Emergency stop and auto-abort on error-rate or resource thresholds.
+- Locust runs in a separate namespace (ideally cluster) with ResourceQuota, LimitRange and NetworkPolicy.
+
+## API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/webhooks/jira` | Jira trigger (signature check, idempotent) |
+| POST | `/api/v1/test-runs` | Create test run |
+| GET | `/api/v1/test-runs/{id}` | Status |
+| GET | `/api/v1/test-runs/{id}/plan` | Test Plan |
+| POST | `/api/v1/test-runs/{id}/approve-plan` | Approve plan |
+| POST | `/api/v1/test-runs/{id}/approve-execution` | Approve execution |
+| POST | `/api/v1/test-runs/{id}/reject` | Reject |
+| POST | `/api/v1/test-runs/{id}/cancel` | Cancel / emergency stop |
+| GET | `/api/v1/test-runs/{id}/results` | Results |
+| GET | `/api/v1/test-runs/{id}/report` | Report |
+| GET | `/api/v1/baselines/{service}` | Baseline |
+
+## Repository layout
+
+```
+app/
+  main.py
+  api/routes/        test_runs, approvals, reports, webhooks
+  agents/            state, graph, requirements, test_designer, script_generator,
+                     reviewer, execution, monitoring, analyst, rca, reporting
+  schemas/           requirements, test_plan, execution_spec, metrics, analysis
+  services/          test_run, approval, baseline, report
+  execution/         kubernetes, locust, policy, artifacts
+  monitoring/        prometheus, cloudwatch, grafana, aggregator
+  integrations/      jira (done), confluence, slack
+  db/                models, repository, migrations
+  ai/                client, prompts, structured_output
+  config/            settings, environments.yaml
+tests/               unit, integration, e2e, agent_evaluations, locust
+infrastructure/      terraform, kubernetes (control-plane, execution-plane, monitoring)
+config/              services, workloads, policies
+docs/  scripts/
+```
+
+## Key design points
+
+- **Workflow state** (`PerformanceState`): `run_id`, `jira_issue`, `requirements`, `test_plan`, `script_path`, `review_result`, `execution_result`, `metrics`, `analysis`, `report`, `approved_plan`, `approved_execution`, `errors`. LangGraph uses a PostgreSQL checkpointer with `thread_id = run_id` and `interrupt()`/resume for approvals.
+- **`TestRunSpec`**: run_id, service, environment, test_type (smoke/load/stress/spike), target_id, stages (duration, target_tps), SLA (p95, p99, error rate), limits, approved_by/at, script_commit_sha, configuration_version.
+- **Workloads:** step, ramp, sinusoidal, spike, constant arrival rate, expressed as JSON and converted to a Locust `LoadShape` by an adapter. `constant_throughput` is per-user, not a TPS guarantee. Monitor load-generator saturation and actual TPS.
+- **Analysis:** deterministic rules produce hypotheses (P95 up + CPU up -> CPU saturation; TPS down + throttling up -> CPU limits; errors up + restarts -> instability), then the LLM reasons over a compact summary. Findings must cite evidence and separate fact from hypothesis. Baseline comparison requires the same workload, duration, app version, config and data.
+- **Metrics Aggregator:** compact per-run summary (load + infrastructure) plus time series only for problem intervals. Check metric names and labels against your Prometheus.
+
+## Roadmap
+
+See [TASKS.md](TASKS.md). Phases: Foundation, AI agents, Execution, Observability, AI analysis, Production readiness. The six-week estimate assumes one experienced engineer and that Locust, Prometheus and Kubernetes already exist. It is a guide, not a commitment.
+
+## Scope for now
+
+Local only: no deployment, no Terraform, no cloud spend. CI runs on GitHub Actions (`.github/workflows/ci.yml`). `infrastructure/terraform` and `infrastructure/kubernetes` stay empty until a deploy is wanted.
+
+## Calling a real endpoint
+
+A plan carries, per request: method, path, query params, JSON body and extra headers. Values can vary per request with `{{uuid}}`, `{{seq}}`, `{{int:1-100}}`, `{{choice:a|b|c}}` (e.g. `{"customer_id": "c-{{uuid}}", "quantity": "{{int:1-5}}"}`); nothing else is evaluated. The plan can never carry credentials: `Authorization`, `Cookie`, `X-Api-Key` and similar headers are rejected.
+
+Base URL and authentication belong to the target, configured by the operator through environment variables, per target (example `orders-api`):
+- `TARGET_ORDERS_API_URL`
+- `TARGET_ORDERS_API_AUTH_TYPE` = `none` | `bearer` | `header`
+- `TARGET_ORDERS_API_AUTH_ENV` = name of the env var that holds the secret (never the secret itself)
+- `TARGET_ORDERS_API_AUTH_HEADER` = header name for `header` type (default `Authorization`)
+
+`/start` is refused if the secret variable is empty. The secret only reaches the Locust subprocess environment: it is not in the plan, database, results or report. ## Scenarios (login + cart + payment)
+
+A plan can be one endpoint or a list of `steps`. Each step: name, method, path (may contain `{{var:cart_id}}`), request (query/body/headers), `extract` (variable name -> dotted path in the JSON response, e.g. `{"token": "access_token"}`), `expect_status`, `once` (run once per virtual user, for login) and `payment`.
+
+- `{{var:name}}` uses a value extracted by an earlier step (a plan that uses a variable before it is set is rejected). `{{user.email}}` / `{{user.password}}` read the virtual user's row from the target's test-users CSV (`TARGET_ORDERS_API_USERS_FILE`, header row; **test accounts only, never real customers**; the file stays outside the repo).
+- A credential header (`Authorization`, `Cookie`...) is accepted only when its whole value comes from a login step, e.g. `Bearer {{var:token}}`. Literal credentials are rejected.
+- If a step fails, the rest of that iteration is skipped (later steps depend on it) and the failure is counted. Results and the report list each step separately.
+- `target_tps` means scenario iterations per second. The policy limit `max_tps` counts requests per second: iterations x the number of per-iteration steps.
+- Payment-like steps (`payment: true` or a path containing pay/checkout/charge/billing/refund) are refused unless the target is a sandbox/mock (`TARGET_ORDERS_API_SANDBOX=1`). Send an `Idempotency-Key: {{uuid}}` header.
+- If there are fewer test accounts than virtual users, accounts are reused and the report says so.
+
+Try it locally: `./scripts/demo.sh scenario` (login once per user, add to cart, view cart, pay, against `scripts/dummy_target.py` with `scripts/demo_users.csv`).
+
+## OpenAPI (Swagger)
+
+Set `TARGET_ORDERS_API_OPENAPI_URL` (an http(s) URL or a file path to a JSON document) on a target. During planning, code (not the LLM) then:
+- rejects any endpoint (method + path) that is not in the document, listing real ones, so a made-up endpoint cannot reach a test;
+- fills in a request body from the schema when the plan left it empty (placeholders like `{{uuid}}`, `{{int:1-100}}`; your own values always win), adds required query parameters, and sets `expect_status` from the document's 2xx responses;
+- reports what it filled in on the Jira plan comment.
+
+The URL comes from the operator's target config, never from the plan or the Jira text. JSON only (no YAML yet); no auth/security-scheme handling; if the configured document cannot be read, planning fails instead of skipping the check.
+
+## Confluence and the API catalog
+
+- **Catalog:** every target with an OpenAPI document contributes its operation list (capped at 60 per target) to the Requirements prompt, so the LLM chooses real endpoints; the OpenAPI step still rejects anything else.
+- **Confluence (read-only):** set `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN`. Pages linked from the Jira issue (`.../pages/<id>/...`) are fetched, at most 3, and only links on the configured Confluence host are followed. The page is reduced to plain text (max 8000 chars) and given to the LLM as untrusted background; the Jira issue wins on conflicts. A page that cannot be read is noted on the plan comment and planning continues. Confluence is context, not a source of exact payloads: use OpenAPI for those.
+- Untrusted text cannot close the prompt's `<jira>`, `<confluence>`, `<catalog>` delimiters.
+
+Not supported yet: OAuth redirects, 2FA, token refresh mid-test, request signing, branching or loops inside a scenario, several scenarios with weights, Confluence as context.
+
+## Local development
+
+Tests: `.venv/bin/python -m pytest -q`. Run without Jira: start the API (SQLite is fine) and send a signed fake webhook with `scripts/fake_jira.py`.
+
+LLM provider (`LLM_PROVIDER`):
+- `openai` (default): OpenAI or any OpenAI-compatible gateway such as OmniRoute. Set `OPENAI_API_KEY`, and for a gateway `OPENAI_BASE_URL` (OmniRoute: `http://localhost:20128/v1`) and `OPENAI_MODEL` (e.g. `auto/best-chat`).
+- `anthropic`: set `ANTHROPIC_API_KEY`, optional `ANTHROPIC_MODEL`.
+- `FAKE_LLM=1`: canned answers, no key.
+
+Prometheus locally: `brew install prometheus`; `./scripts/demo.sh` then starts it (port 9090) with `infrastructure/prometheus/prometheus.yml`, scraping fake pod metrics served by `scripts/dummy_target.py` (port 9100). Ports 8000, 9000, 9090, 9100 must be free. Real clusters: set `PROMETHEUS_URL` and `TARGET_<NAME>_NAMESPACE` / `_POD_REGEX`.
+
+`.env` is not loaded by the app; export it first: `set -a; . ./.env; set +a`.
