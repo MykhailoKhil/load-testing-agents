@@ -31,3 +31,7 @@ CONFLUENCE_API_TOKEN = os.getenv("CONFLUENCE_API_TOKEN", "")
 WORKER_MODE = os.getenv("WORKER_MODE", "thread")
 WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "1"))
 JOB_MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))
+# JSON file of per-person API keys and roles (see app/auth.py). When set, the shared API_KEY stops working.
+API_KEYS_FILE = os.getenv("API_KEYS_FILE", "")
+# When "1", whoever approves the execution must be a different person than who approved the plan.
+REQUIRE_TWO_PERSON_APPROVAL = os.getenv("REQUIRE_TWO_PERSON_APPROVAL") == "1"

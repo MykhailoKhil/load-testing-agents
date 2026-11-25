@@ -1,11 +1,11 @@
-import hmac
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.auth import Principal, actor_name, require
 from app.config import settings
 from app.db.models import AuditLog, TestRun
 from app.db.session import get_session
@@ -17,9 +17,7 @@ from app.ai.factory import get_llm
 from app.services.jobs import drain, enqueue
 
 
-def require_api_key(x_api_key: str = Header(default="")) -> None:
-    if not settings.API_KEY or not hmac.compare_digest(x_api_key, settings.API_KEY):
-        raise HTTPException(401, "invalid api key")
+require_api_key = require("viewer")  # every endpoint needs at least a valid key; mutating ones also need a role
 
 
 router = APIRouter(prefix="/api/v1/test-runs", dependencies=[Depends(require_api_key)])
@@ -36,7 +34,7 @@ class CreateRun(BaseModel):
 
 
 class Actor(BaseModel):
-    approved_by: str
+    approved_by: str | None = None  # only used with the shared API key; a personal key decides who you are
 
 
 def _expired(ts: datetime | None) -> bool:
@@ -71,7 +69,7 @@ def _view(run: TestRun) -> dict:
 
 
 @router.post("", status_code=201)
-def create(body: CreateRun, db: Session = Depends(get_session)):
+def create(body: CreateRun, who: Principal = Depends(require("operator")), db: Session = Depends(get_session)):
     if db.get(TestRun, body.spec.run_id):
         raise HTTPException(409, "run_id already exists")
     run = TestRun(
@@ -80,7 +78,7 @@ def create(body: CreateRun, db: Session = Depends(get_session)):
         spec=body.spec.model_dump(mode="json"),
     )
     db.add(run)
-    db.add(AuditLog(run_id=run.id, actor="system", action="create"))
+    db.add(AuditLog(run_id=run.id, actor=who.name if who.trusted_identity else "system", action="create"))
     db.commit()
     return _view(run)
 
@@ -116,32 +114,37 @@ def plan(run_id: str, db: Session = Depends(get_session)):
 
 
 @router.post("/{run_id}/approve-plan")
-def approve_plan(run_id: str, body: Actor, db: Session = Depends(get_session)):
+def approve_plan(run_id: str, body: Actor = Actor(), who: Principal = Depends(require("approver")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     if run.status != PENDING:
         raise HTTPException(409, f"cannot approve-plan from status {run.status}")
     run.plan_fingerprint = TestRunSpec.model_validate(run.spec).fingerprint()
     run.plan_approved_at = datetime.now(timezone.utc)
-    _move(db, run, body.approved_by, "approve-plan", expect={PENDING}, to=PLAN_OK)
+    run.plan_approved_by = name
+    _move(db, run, name, "approve-plan", expect={PENDING}, to=PLAN_OK)
     return _view(run)
 
 
 @router.post("/{run_id}/approve-execution")
-def approve_execution(run_id: str, body: Actor, db: Session = Depends(get_session)):
+def approve_execution(run_id: str, body: Actor = Actor(), who: Principal = Depends(require("approver")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     if run.status != PLAN_OK:
         raise HTTPException(409, f"cannot approve-execution from status {run.status}")
+    if settings.REQUIRE_TWO_PERSON_APPROVAL and run.plan_approved_by == name:
+        raise HTTPException(403, "two-person rule: the execution must be approved by someone other than who approved the plan")
     if _expired(run.plan_approved_at):
         raise HTTPException(409, "plan approval expired, approve the plan again")
     spec = TestRunSpec.model_validate(run.spec)
     try:
-        validate_execution_policy(spec, Approval(body.approved_by, run.plan_fingerprint or ""),
+        validate_execution_policy(spec, Approval(name, run.plan_fingerprint or ""),
                                   current_script_sha=template_hash())
     except PolicyError as e:
         raise HTTPException(422, str(e))
-    run.approved_by = body.approved_by
+    run.approved_by = name
     run.exec_approved_at = datetime.now(timezone.utc)
-    _move(db, run, body.approved_by, "approve-execution", expect={PLAN_OK}, to=EXEC_OK)
+    _move(db, run, name, "approve-execution", expect={PLAN_OK}, to=EXEC_OK)
     return _view(run)
 
 
@@ -150,8 +153,9 @@ def get_runner():
 
 
 @router.post("/{run_id}/start", status_code=202)
-def start(run_id: str, body: Actor, background: BackgroundTasks,
+def start(run_id: str, background: BackgroundTasks, body: Actor = Actor(), who: Principal = Depends(require("operator")),
           db: Session = Depends(get_session), runner=Depends(get_runner)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     if run.status != EXEC_OK:
         raise HTTPException(409, f"cannot start from status {run.status}")
@@ -176,7 +180,7 @@ def start(run_id: str, body: Actor, background: BackgroundTasks,
     except PolicyError as e:
         raise HTTPException(422, str(e))
     enqueue(db, "execute", run_id)  # committed together with the status change: no "running" run without a job
-    _move(db, run, body.approved_by, "start", expect={EXEC_OK}, to="running")
+    _move(db, run, name, "start", expect={EXEC_OK}, to="running")
     if settings.WORKER_MODE == "inline":  # tests: run it right after the response, with the injected runner
         background.add_task(drain, runner, get_llm)
     return _view(run)
@@ -199,43 +203,47 @@ def report(run_id: str, db: Session = Depends(get_session)):
 
 
 @router.post("/{run_id}/set-baseline")
-def make_baseline(run_id: str, body: Actor, db: Session = Depends(get_session)):
+def make_baseline(run_id: str, body: Actor = Actor(), who: Principal = Depends(require("operator")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     if run.status != "finished" or run.result is None:
         raise HTTPException(409, f"only a finished run can be a baseline (status {run.status})")
     if not run.result.get("sla", {}).get("passed"):
         raise HTTPException(409, "run did not meet its SLA, refusing to make it the baseline")
     b = set_baseline(db, run)
-    db.add(AuditLog(run_id=run.id, actor=body.approved_by, action="set-baseline"))
+    db.add(AuditLog(run_id=run.id, actor=name, action="set-baseline"))
     db.commit()
     return {"service": b.service, "environment": b.environment, "run_id": b.run_id, "metrics": b.metrics}
 
 
 @router.post("/{run_id}/reject")
-def reject(run_id: str, body: Actor, db: Session = Depends(get_session)):
+def reject(run_id: str, body: Actor = Actor(), who: Principal = Depends(require("approver")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
-    _move(db, run, body.approved_by, "reject", expect={PENDING, PLAN_OK}, to=REJECTED)
+    _move(db, run, name, "reject", expect={PENDING, PLAN_OK}, to=REJECTED)
     return _view(run)
 
 
 @router.post("/{run_id}/cancel")
-def cancel(run_id: str, body: Actor, db: Session = Depends(get_session)):
+def cancel(run_id: str, body: Actor = Actor(), who: Principal = Depends(require("operator")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     if run.status in TERMINAL:
         raise HTTPException(409, f"already {run.status}")
     was_running = run.status == "running"
-    _move(db, run, body.approved_by, "cancel", expect={"created", PENDING, PLAN_OK, EXEC_OK, "running"}, to=CANCELLED)
+    _move(db, run, name, "cancel", expect={"created", PENDING, PLAN_OK, EXEC_OK, "running"}, to=CANCELLED)
     if was_running:
         stop(run.id)  # status is already committed, so execute_run sees "cancelled" when the process exits
     return _view(run)
 
 
 @router.post("/stop-all")
-def stop_all(body: Actor, db: Session = Depends(get_session)):
+def stop_all(body: Actor = Actor(), who: Principal = Depends(require("operator")), db: Session = Depends(get_session)):
+    name = actor_name(who, body.approved_by)
     """Emergency stop: cancel every running test."""
     stopped = []
     for run in db.query(TestRun).filter(TestRun.status == "running").all():
-        _move(db, run, body.approved_by, "emergency-stop", expect={"running"}, to=CANCELLED)
+        _move(db, run, name, "emergency-stop", expect={"running"}, to=CANCELLED)
         stop(run.id)
         stopped.append(run.id)
     return {"stopped": stopped}

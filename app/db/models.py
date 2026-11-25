@@ -30,6 +30,7 @@ class TestRun(Base):
     # Fingerprint of the spec at plan approval; execution approval must still match it.
     plan_fingerprint: Mapped[str | None] = mapped_column(String(64))
     approved_by: Mapped[str | None] = mapped_column(String(255))
+    plan_approved_by: Mapped[str | None] = mapped_column(String(255))
     plan_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     exec_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

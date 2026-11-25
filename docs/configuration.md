@@ -9,6 +9,8 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 |---|---|---|
 | `DATABASE_URL` | `postgresql+psycopg://aipts:aipts@localhost:5432/aipts` | SQLAlchemy URL. Postgres runs Alembic migrations at startup; SQLite (`sqlite:///x.db`) is for tests and quick runs |
 | `API_KEY` | empty | Shared key for the `X-API-Key` header. Empty rejects every request |
+| `API_KEYS_FILE` | empty | JSON of per-person keys and roles (see "Who may do what"). When set, the shared `API_KEY` stops working |
+| `REQUIRE_TWO_PERSON_APPROVAL` | unset | `1`: the execution must be approved by someone other than who approved the plan |
 | `JIRA_WEBHOOK_SECRET` | empty | HMAC secret of the Jira webhook (`X-Hub-Signature`). Empty rejects every webhook |
 | `ARTIFACTS_DIR` | `artifacts` | Where Locust CSV/HTML/logs and `report.md` are written |
 | `APPROVAL_TTL_SECONDS` | `86400` | How long a plan or execution approval stays valid |
@@ -17,6 +19,22 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 | `WORKER_MODE` | `thread` | `thread` (in the API process), `external` (`python -m app.worker`), `inline` (tests) |
 | `WORKER_POLL_SECONDS` | `1` | How often the worker looks for jobs |
 | `JOB_MAX_ATTEMPTS` | `3` | Times a planning job is re-queued after restarts |
+
+## Who may do what
+
+With only `API_KEY`, everyone holding it can do everything and names themselves in `approved_by` (an unverified label).
+With `API_KEYS_FILE` each person has their own key and roles, and **the audit log uses the person the key belongs to**
+(a different `approved_by` in the request is ignored). Make a key and its file entry with
+`python -m app.auth new-key anna approver,operator`: the key is shown once, the file stores only its SHA-256.
+
+| Role | May |
+|---|---|
+| `viewer` | read runs, plans, reports, audit, jobs, targets (every role includes this) |
+| `operator` | create runs, start, cancel, `stop-all`, set a baseline |
+| `approver` | approve or reject plans and executions |
+| `admin` | everything |
+
+The Jira webhook uses its own HMAC secret, not these keys.
 
 ## Command line (`python -m app.cli`)
 
