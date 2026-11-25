@@ -156,6 +156,10 @@ The same TPS, duration, worker and request-rate limits apply to the expanded sta
 
 Locust writes its per-second history; code (`app/analysis/timeline.py`) finds the first moment the p95 limit or the error budget was exceeded for 5 seconds in a row and reports the load then (virtual users, which is about iterations per second, plus the measured rps) and the best sustained throughput of the run. It is most useful with a ramp (stress) plan: "p95 exceeded 60 ms from t=9s with 13 virtual users" tells you where the knee is. It appears as a finding, in the report ("Load vs latency") and in `result.timeline`. Locust's rps is a lagging 10 s average, so the user count is the better load figure while ramping.
 
+## What moved when it broke?
+
+If Prometheus is configured, the run also stores the infrastructure time series for its window (`result.infrastructure_series`, at most about 300 points per metric). When the latency limit was first exceeded, code (`app/analysis/correlate.py`) compares each metric's average before that moment with the 20 s after it, and reports only the ones that moved clearly (CPU throttling up by 10 points and at least 15%, CPU up by 50%, memory up by 30%), with the Pearson correlation to p95 over the run. Example finding: "CPU throttling rose when latency broke: went from 2% to 17% ... r=+0.9". These are hypotheses with numbers, not root causes; flat series are never blamed.
+
 ## Plan review
 
 When a plan is made, code reviews it (`app/analysis/review.py`) and stores the result on the run (`review` in `GET /test-runs/{id}`) and in the Jira plan comment. It is advisory and never blocks; policy blocks what is forbidden, this flags what is allowed but likely misleading: no warm-up, the peak held under 60 s, a test under 30 s, an abrupt jump, requests that send identical data every time (duplicates, caches), a payment without `Idempotency-Key`, mutating steps without `expect_status`, which data the test will change in which environment, a thin SLA, one worker for a big peak.

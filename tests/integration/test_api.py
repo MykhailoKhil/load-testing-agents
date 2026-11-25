@@ -368,3 +368,20 @@ def test_report_warns_when_the_generator_was_saturated(c):
     _finish(c, "sat", sat)
     text = c.get("/api/v1/test-runs/sat/report", headers=H).text
     assert "WARNING: the load generator was saturated" in text and "Load generator CPU: avg 99.0%" in text
+
+
+def test_infrastructure_series_failure_does_not_fail_the_run_and_a_good_one_is_stored(c):
+    from app.db.models import TestRun
+    from app.services.test_run_service import execute_run
+
+    for run_id, collector in (("s1", lambda spec, tl: {"cpu_cores": [[0, 1.0], [5, 1.2]]}),
+                              ("s2", lambda spec, tl: (_ for _ in ()).throw(RuntimeError("prometheus down")))):
+        _ready(c, run_id)
+        with dbs.SessionLocal() as db:
+            db.get(TestRun, run_id).status = "running"
+            db.commit()
+        execute_run(run_id, fake_runner, lambda spec, window: None, None, series_collector=collector)
+    ok = c.get("/api/v1/test-runs/s1", headers=H).json()
+    bad = c.get("/api/v1/test-runs/s2", headers=H).json()
+    assert ok["status"] == "finished" and ok["result"]["infrastructure_series"]["cpu_cores"][1] == [5, 1.2]
+    assert bad["status"] == "finished" and "prometheus down" in bad["result"]["infrastructure_series_error"]

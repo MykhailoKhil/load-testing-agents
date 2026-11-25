@@ -2,6 +2,7 @@
 
 Every finding is a hypothesis with evidence, never a confirmed root cause.
 """
+from app.analysis.correlate import LABELS, explain
 from app.execution.locust import DEFAULT_MAX_ERROR_RATE
 from app.schemas.execution_spec import TestRunSpec
 
@@ -47,9 +48,19 @@ def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
                    "Repeat the test to rule out noise"])
 
     infra = result.get("infrastructure") or {}
+    moved = explain(result.get("timeline"), result.get("infrastructure_series") or {})
+    next_steps = {"cpu_throttling_ratio": ["Inspect CPU limits", "Take a CPU profile under load", "Repeat with higher CPU limits"],
+                  "cpu_cores": ["Take a CPU profile under load", "Check autoscaling and CPU requests/limits"],
+                  "memory_bytes": ["Check memory limits and garbage-collection logs", "Look for a leak across repeated runs"]}
+    for m in moved:
+        ev = [m["description"] + " when the latency limit was first exceeded"]
+        if m["correlation"] is not None:
+            ev.append(f"correlation with p95 over the run: r={m['correlation']:+.2f}")
+        add("medium", f"{LABELS[m['metric']]} rose when latency broke", ev, m["hypothesis"], next_steps[m["metric"]])
     degraded = bool(findings)
     throttle = infra.get("cpu_throttling_ratio")
-    if throttle is not None and throttle > THROTTLING_HIGH and degraded:
+    covered = any(m["metric"] == "cpu_throttling_ratio" for m in moved)  # the time-based finding says it better
+    if throttle is not None and throttle > THROTTLING_HIGH and degraded and not covered:
         add("medium", "CPU throttling coincides with degradation",
             [f"throttling ratio {throttle:.0%} (threshold {THROTTLING_HIGH:.0%})"],
             "CPU limits may be constraining request processing",

@@ -45,6 +45,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 ## Phase 5 - AI analysis (week 5)
 - [x] Deterministic hypothesis rules (`app/analysis/rules.py`)
 - [x] Breaking-point detection from the per-second history (first sustained p95 or error breach, best sustained rps)
+- [x] Infrastructure time series + correlation with the latency breach (what moved, by how much, r vs p95)
 - [~] Analyst Agent: LLM explains code-computed findings (no tool calling, no invented findings); RCA with metric tools still open
 - [x] Report: Markdown report built by code + `/report` endpoint + artifacts file + Jira comments for plan-ready, report and failures (REST client tested with a mock, never against a real Jira); Confluence page and Slack still open
 - [~] Findings stored inside `result.findings` (separate table still open)

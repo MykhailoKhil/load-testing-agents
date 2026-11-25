@@ -4,6 +4,7 @@ shortcut: one worker process is assumed. `recover()` treats every job left `runn
 orphaned; with several workers use a heartbeat/lease column instead. Postgres claims use SKIP LOCKED,
 so several workers would not take the same job, only recovery is single-worker.
 """
+import logging
 import threading
 from datetime import datetime, timezone
 
@@ -15,6 +16,8 @@ from app.db.models import AuditLog, Job, TestRun
 from app.db.session import SessionLocal
 from app.execution.locust import run_locust
 from app.services.test_run_service import collect_infra, execute_run, plan_run
+
+logger = logging.getLogger(__name__)
 
 
 def enqueue(db, kind: str, run_id: str, payload: dict | None = None) -> Job:
@@ -92,17 +95,24 @@ def recover() -> None:
 
 
 class Worker:
+    last_error: str | None = None
+
     def __init__(self):
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="job-worker", daemon=True)
 
     def _loop(self):
         while not self._stop.is_set():
-            claimed = claim()
-            if claimed is None:
-                self._stop.wait(settings.WORKER_POLL_SECONDS)
-            else:
-                process(claimed)
+            try:
+                claimed = claim()
+                if claimed is None:
+                    self._stop.wait(settings.WORKER_POLL_SECONDS)
+                else:
+                    process(claimed)
+            except Exception as e:  # a database blip must not kill the worker for good
+                self.last_error = f"{type(e).__name__}: {e}"
+                logger.exception("job worker error, retrying")
+                self._stop.wait(max(settings.WORKER_POLL_SECONDS, 1.0))
 
     def start(self):
         recover()

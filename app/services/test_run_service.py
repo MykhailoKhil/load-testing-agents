@@ -67,7 +67,19 @@ def collect_infra(spec: TestRunSpec, window_seconds: int) -> dict | None:
     return PrometheusClient(settings.PROMETHEUS_URL).service_metrics(t.namespace, t.pod_regex, window_seconds)
 
 
-def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=None) -> None:
+def collect_infra_series(spec: TestRunSpec, timeline: dict) -> dict | None:
+    """Infrastructure time series for the run's window, to line up with the latency history."""
+    if not settings.PROMETHEUS_URL or not timeline or not timeline.get("start_ts"):
+        return None
+    t = TARGETS[spec.target_id]
+    seconds = timeline["seconds"]
+    step = max(5, -(-seconds // 300))  # at most about 300 points per metric
+    return PrometheusClient(settings.PROMETHEUS_URL).range_metrics(
+        t.namespace, t.pod_regex, timeline["start_ts"], timeline["start_ts"] + seconds, step=step, window=max(15, step * 3))
+
+
+def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=None,
+                series_collector=collect_infra_series) -> None:
     """Run the approved spec and store results or the failure. Never raises."""
     with SessionLocal() as db:
         run = db.get(TestRun, run_id)
@@ -81,6 +93,12 @@ def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=
                     result["infrastructure"] = infra
             except Exception as e:
                 result["infrastructure_error"] = f"{type(e).__name__}: {e}"[:300]
+            try:  # time series let us say what moved when the latency broke
+                series = series_collector(spec, result.get("timeline"))
+                if series:
+                    result["infrastructure_series"] = series
+            except Exception as e:
+                result["infrastructure_series_error"] = f"{type(e).__name__}: {e}"[:300]
             base = get_baseline(db, run.service, run.environment)
             if base is not None:
                 if base.metrics.get("stages") == spec.model_dump(mode="json")["stages"]:

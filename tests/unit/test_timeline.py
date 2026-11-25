@@ -28,7 +28,8 @@ def test_error_breach_and_max_sustained_throughput():
 def test_idle_rows_and_missing_percentiles_are_ignored():
     r = rows([None, None, 500, 500, 500, 500, 500], users=[0, 0, 1, 1, 1, 1, 1])
     assert summarize(r, 100, 0.01)["latency_breach"]["t"] == 2
-    assert summarize([], 100, 0.01) == {"seconds": 0, "max_sustained_rps": 0.0, "latency_breach": None, "error_breach": None}
+    assert summarize([], 100, 0.01) == {"start_ts": None, "series": [], "seconds": 0, "max_sustained_rps": 0.0,
+                                         "latency_breach": None, "error_breach": None}
 
 
 def test_parse_history_reads_aggregated_rows_with_relative_time(tmp_path):
@@ -38,8 +39,8 @@ def test_parse_history_reads_aggregated_rows_with_relative_time(tmp_path):
                  "1001,2,GET,/x,1,0,3,3,3,3,3,3\n"
                  "1002,2,,Aggregated,3.5,0.5,3,3,3,3,3,7\n")
     out = parse_history(f)
-    assert out == [{"t": 0, "users": 0, "rps": 0.0, "fail_rps": 0.0, "p95": None},
-                   {"t": 2, "users": 2, "rps": 3.5, "fail_rps": 0.5, "p95": 7.0}]
+    assert out == [{"t": 0, "abs": 1000, "users": 0, "rps": 0.0, "fail_rps": 0.0, "p95": None},
+                   {"t": 2, "abs": 1002, "users": 2, "rps": 3.5, "fail_rps": 0.5, "p95": 7.0}]
 
 
 def test_the_finding_and_the_report_text_name_the_load_level():

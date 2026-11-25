@@ -89,13 +89,41 @@ def test_worker_thread_processes_jobs_on_its_own(c, monkeypatch):
     w = jobs.Worker()
     w.start()
     try:
-        for _ in range(100):
+        for _ in range(600):  # up to 30 s: a loaded CI runner needs a while for the first plan
             if status(c, "perf-PERF-1") != "created":
                 break
             time.sleep(0.05)
     finally:
         w.stop()
+    assert w.last_error is None, w.last_error
     assert status(c, "perf-PERF-1") == "pending_plan_approval"
+
+
+def test_the_worker_survives_a_database_error(c, monkeypatch):
+    external(monkeypatch)
+    monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
+    real, calls = jobs.claim, {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("connection reset")
+        return real()
+
+    monkeypatch.setattr(jobs, "claim", flaky)
+    hook(c, FakeLLM(GOOD))
+    w = jobs.Worker()
+    w.start()
+    try:
+        for _ in range(600):
+            if status(c, "perf-PERF-1") != "created":
+                break
+            time.sleep(0.05)
+    finally:
+        w.stop()
+    assert "connection reset" in w.last_error
+    assert status(c, "perf-PERF-1") == "pending_plan_approval"  # it kept going after the error
 
 
 def test_planning_without_an_llm_key_fails_the_run_not_the_request(c, monkeypatch):
