@@ -1,6 +1,15 @@
 import csv
+import json
 import os
+import re
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from app.monitoring.prometheus import _SAFE as _SAFE_LABEL
 
 from app.schemas.execution_spec import Environment, TestRunSpec
 
@@ -28,10 +37,60 @@ class TargetPolicy:
     openapi_url: str = ""
 
 
-# shortcut: in-code allowlist, move to config/policies/ when a second service is added.
-# Prod is absent on purpose: it needs a separate explicit policy.
-TARGETS: dict[str, TargetPolicy] = {
-    "orders-api": TargetPolicy(
+_TARGET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+
+
+class TargetConfig(BaseModel):
+    """One entry of the targets file. Unknown keys are errors, so a typo cannot silently drop a safety setting."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str
+    allowed_environments: list[Environment] = Field(default_factory=lambda: [Environment.DEV, Environment.STAGING])
+    max_tps: int = Field(gt=0)
+    max_duration_seconds: int = Field(gt=0)
+    max_workers: int = Field(gt=0)
+    namespace: str = "default"
+    pod_regex: str = ".*"
+    auth_type: Literal["none", "bearer", "header"] = "none"
+    auth_env: str = ""
+    auth_header: str = "Authorization"
+    sandbox: bool = False
+    users_file: str = ""
+    openapi_url: str = ""
+
+    @field_validator("base_url")
+    @classmethod
+    def _plain_http_url(cls, v):
+        u = urlparse(v)
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+            raise ValueError("base_url must be http(s)://host[:port][/path] without credentials")
+        return v.rstrip("/")
+
+    @field_validator("allowed_environments")
+    @classmethod
+    def _no_prod(cls, v):
+        if Environment.PROD in v:
+            raise ValueError("prod targets are not supported yet (they need their own explicit approval policy)")
+        return v
+
+    @field_validator("namespace", "pod_regex")
+    @classmethod
+    def _safe_label(cls, v):
+        if not _SAFE_LABEL.match(v):
+            raise ValueError(f"unsafe value for a Prometheus label: {v!r}")
+        return v
+
+    @model_validator(mode="after")
+    def _auth_needs_a_secret_name(self):
+        if self.auth_type != "none" and not re.fullmatch(r"[A-Z_][A-Z0-9_]*", self.auth_env):
+            raise ValueError("auth_env must be the NAME of an environment variable (UPPER_CASE), never the secret")
+        return self
+
+
+def _legacy_orders_api() -> dict[str, "TargetPolicy"]:
+    """The original single built-in target, configured through TARGET_ORDERS_API_* variables."""
+    return {"orders-api": TargetPolicy(
         os.getenv("TARGET_ORDERS_API_URL", "http://localhost:9000"),
         frozenset({Environment.DEV, Environment.STAGING}),
         int(os.getenv("TARGET_ORDERS_API_MAX_TPS", "5000")),
@@ -45,8 +104,35 @@ TARGETS: dict[str, TargetPolicy] = {
         sandbox=os.getenv("TARGET_ORDERS_API_SANDBOX") == "1",
         users_file=os.getenv("TARGET_ORDERS_API_USERS_FILE", ""),
         openapi_url=os.getenv("TARGET_ORDERS_API_OPENAPI_URL", ""),
-    ),
-}
+    )}
+
+
+def load_targets(path: str | None = None) -> dict[str, "TargetPolicy"]:
+    """The allowlist of services a test may hit. From the JSON file named by TARGETS_FILE (restart to
+    reload), else the built-in `orders-api` from TARGET_ORDERS_API_* variables. A bad file stops startup
+    with a message naming the target and the problem: a half-loaded allowlist is worse than none."""
+    if not path:
+        return _legacy_orders_api()
+    try:
+        raw = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise ValueError(f"TARGETS_FILE {path}: cannot read: {e}") from e
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(f"TARGETS_FILE {path}: expected a JSON object of target name -> settings")
+    out = {}
+    for name, cfg in raw.items():
+        if not _TARGET_NAME.match(name):
+            raise ValueError(f"TARGETS_FILE {path}: bad target name {name!r} (lower case letters, digits, '-')")
+        try:
+            c = TargetConfig.model_validate(cfg)
+        except ValidationError as e:
+            problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'target'}: {err['msg']}" for err in e.errors())
+            raise ValueError(f"TARGETS_FILE {path}: target '{name}': {problems}") from e
+        out[name] = TargetPolicy(**{**c.model_dump(), "allowed_environments": frozenset(c.allowed_environments)})
+    return out
+
+
+TARGETS: dict[str, TargetPolicy] = load_targets(os.getenv("TARGETS_FILE"))
 
 
 class PolicyError(Exception):

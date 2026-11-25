@@ -1,7 +1,7 @@
 import hmac
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -83,6 +83,23 @@ def create(body: CreateRun, db: Session = Depends(get_session)):
     db.add(AuditLog(run_id=run.id, actor="system", action="create"))
     db.commit()
     return _view(run)
+
+
+@router.get("")
+def list_runs(status: str | None = None, limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_session)):
+    """Newest first. A summary per run; ask for one run to see its plan, review, results and error."""
+    q = db.query(TestRun).order_by(TestRun.created_at.desc(), TestRun.id.desc())
+    if status:
+        q = q.filter(TestRun.status == status)
+    return [{"id": r.id, "status": r.status, "service": r.service, "environment": r.environment,
+             "jira_issue": r.jira_issue, "created_at": r.created_at, "error": r.error} for r in q.limit(limit).all()]
+
+
+@router.get("/{run_id}/audit")
+def audit(run_id: str, db: Session = Depends(get_session)):
+    _get(db, run_id)
+    rows = db.query(AuditLog).filter(AuditLog.run_id == run_id).order_by(AuditLog.id).all()
+    return [{"at": a.at, "actor": a.actor, "action": a.action} for a in rows]
 
 
 @router.get("/{run_id}")

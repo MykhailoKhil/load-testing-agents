@@ -72,6 +72,11 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] API catalog in the Requirements prompt; Confluence pages linked from the issue as untrusted context (read-only, host allowlist)
 - [ ] YAML OpenAPI specs; Confluence page publishing (reports)
 
+## Operating it (done)
+- [x] Targets from a validated JSON file (`TARGETS_FILE`), no code change to add a service
+- [x] List runs, audit trail, queue and targets overview endpoints
+- [x] Configuration reference with a test that fails on undocumented variables
+
 ## Later
 - [ ] Performance Knowledge Base (past findings, root causes, fixes feed the analyst)
 - [ ] Production-test policy with explicit separate approval

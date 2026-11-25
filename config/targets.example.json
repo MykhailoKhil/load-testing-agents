@@ -1,0 +1,25 @@
+{
+  "orders-api": {
+    "base_url": "https://orders.staging.example.com",
+    "allowed_environments": ["staging"],
+    "max_tps": 500,
+    "max_duration_seconds": 1800,
+    "max_workers": 4,
+    "namespace": "staging",
+    "pod_regex": "orders-api-.*",
+    "auth_type": "bearer",
+    "auth_env": "ORDERS_API_TOKEN",
+    "users_file": "config/orders-test-users.csv",
+    "openapi_url": "https://orders.staging.example.com/openapi.json",
+    "sandbox": true
+  },
+  "catalog-api": {
+    "base_url": "https://catalog.staging.example.com",
+    "max_tps": 2000,
+    "max_duration_seconds": 3600,
+    "max_workers": 8,
+    "auth_type": "header",
+    "auth_header": "X-Api-Key",
+    "auth_env": "CATALOG_API_KEY"
+  }
+}

@@ -81,49 +81,75 @@ def test_a_test_cancelled_while_queued_never_runs(c, monkeypatch):
         assert db.scalars(select(Job)).one().status == "done"
 
 
-def test_worker_thread_processes_jobs_on_its_own(c, monkeypatch):
-    external(monkeypatch)
-    monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
-    hook(c, FakeLLM(GOOD))
-    w = jobs.Worker()
-    w.start()
+def file_db(tmp_path, monkeypatch):
+    """The in-memory test database is ONE shared connection, which two threads must not use at once.
+    A worker thread needs a real file database with a connection per thread, like production."""
+    from sqlalchemy import create_engine
+
+    from app.db.models import Base
+
+    eng = create_engine(f"sqlite:///{tmp_path}/q.db", connect_args={"timeout": 30})
+    Base.metadata.create_all(eng)
+    old = dbs.SessionLocal.kw["bind"]
+    dbs.SessionLocal.configure(bind=eng)
+    monkeypatch.setattr(dbs, "engine", eng)
+    return old
+
+
+def wait_until_planned(c, w):
+    for _ in range(600):
+        if status(c, "perf-PERF-1") != "created":
+            return
+        time.sleep(0.05)
+
+
+def test_worker_thread_processes_jobs_on_its_own(c, monkeypatch, tmp_path):
+    old = file_db(tmp_path, monkeypatch)
     try:
-        for _ in range(600):  # up to 30 s: a loaded CI runner needs a while for the first plan
-            if status(c, "perf-PERF-1") != "created":
-                break
-            time.sleep(0.05)
+        external(monkeypatch)
+        monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
+        monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
+        hook(c, FakeLLM(GOOD))
+        w = jobs.Worker()
+        w.start()
+        try:
+            wait_until_planned(c, w)
+        finally:
+            w.stop()
+        with dbs.SessionLocal() as db:
+            state = [(j.kind, j.status, j.attempts, j.error) for j in db.scalars(select(Job)).all()]
+        assert w.last_error is None, w.last_error
+        assert status(c, "perf-PERF-1") == "pending_plan_approval", state
     finally:
-        w.stop()
-    assert w.last_error is None, w.last_error
-    assert status(c, "perf-PERF-1") == "pending_plan_approval"
+        dbs.SessionLocal.configure(bind=old)
 
 
-def test_the_worker_survives_a_database_error(c, monkeypatch):
-    external(monkeypatch)
-    monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
-    real, calls = jobs.claim, {"n": 0}
-
-    def flaky():
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise RuntimeError("connection reset")
-        return real()
-
-    monkeypatch.setattr(jobs, "claim", flaky)
-    hook(c, FakeLLM(GOOD))
-    w = jobs.Worker()
-    w.start()
+def test_the_worker_survives_a_database_error(c, monkeypatch, tmp_path):
+    old = file_db(tmp_path, monkeypatch)
     try:
-        for _ in range(600):
-            if status(c, "perf-PERF-1") != "created":
-                break
-            time.sleep(0.05)
+        external(monkeypatch)
+        monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
+        monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
+        real, calls = jobs.claim, {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("connection reset")
+            return real()
+
+        monkeypatch.setattr(jobs, "claim", flaky)
+        hook(c, FakeLLM(GOOD))
+        w = jobs.Worker()
+        w.start()
+        try:
+            wait_until_planned(c, w)
+        finally:
+            w.stop()
+        assert "connection reset" in w.last_error
+        assert status(c, "perf-PERF-1") == "pending_plan_approval"  # it kept going after the error
     finally:
-        w.stop()
-    assert "connection reset" in w.last_error
-    assert status(c, "perf-PERF-1") == "pending_plan_approval"  # it kept going after the error
+        dbs.SessionLocal.configure(bind=old)
 
 
 def test_planning_without_an_llm_key_fails_the_run_not_the_request(c, monkeypatch):

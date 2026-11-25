@@ -100,6 +100,12 @@ docs/  scripts/
 
 See [TASKS.md](TASKS.md). Phases: Foundation, AI agents, Execution, Observability, AI analysis, Production readiness. The six-week estimate assumes one experienced engineer and that Locust, Prometheus and Kubernetes already exist. It is a guide, not a commitment.
 
+## Adding a service to test
+
+Services live in a JSON file, not in code: copy `config/targets.example.json`, set `TARGETS_FILE`, restart. Each entry has the base URL, limits, the name of the env var holding its secret, optional test users and OpenAPI document. A bad file stops startup with a message naming the target. Full reference: [docs/configuration.md](docs/configuration.md) (a test fails if a variable or target setting is missing from it).
+
+Operator endpoints: `GET /api/v1/test-runs` (newest first, `?status=`, `?limit=`), `GET /api/v1/test-runs/{id}/audit`, `GET /api/v1/jobs` (queue counts and recent failures), `GET /api/v1/targets` (limits, never secrets).
+
 ## Scope for now
 
 Local only: no deployment, no Terraform, no cloud spend. CI runs on GitHub Actions (`.github/workflows/ci.yml`). `infrastructure/terraform` and `infrastructure/kubernetes` stay empty until a deploy is wanted.

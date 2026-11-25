@@ -385,3 +385,36 @@ def test_infrastructure_series_failure_does_not_fail_the_run_and_a_good_one_is_s
     bad = c.get("/api/v1/test-runs/s2", headers=H).json()
     assert ok["status"] == "finished" and ok["result"]["infrastructure_series"]["cpu_cores"][1] == [5, 1.2]
     assert bad["status"] == "finished" and "prometheus down" in bad["result"]["infrastructure_series_error"]
+
+
+def test_list_runs_newest_first_with_status_filter_and_limit(c):
+    for i in (1, 2, 3):
+        make(c, {**SPEC, "run_id": f"l{i}"})
+    c.post("/api/v1/test-runs/l2/cancel", json=WHO, headers=H)
+    ids = [r["id"] for r in c.get("/api/v1/test-runs", headers=H).json()]
+    assert ids == ["l3", "l2", "l1"]
+    assert [r["id"] for r in c.get("/api/v1/test-runs?status=cancelled", headers=H).json()] == ["l2"]
+    assert len(c.get("/api/v1/test-runs?limit=2", headers=H).json()) == 2
+    assert c.get("/api/v1/test-runs?limit=0", headers=H).status_code == 422
+    assert c.get("/api/v1/test-runs").status_code == 401  # listing needs the key too
+
+
+def test_audit_trail_of_a_run(c):
+    _ready(c)
+    audit = c.get("/api/v1/test-runs/r1/audit", headers=H).json()
+    assert [a["action"] for a in audit] == ["create", "approve-plan", "approve-execution"]
+    assert audit[1]["actor"] == "mike" and c.get("/api/v1/test-runs/nope/audit", headers=H).status_code == 404
+
+
+def test_jobs_and_targets_overview(c):
+    from app.db.models import Job
+
+    with dbs.SessionLocal() as db:
+        db.add_all([Job(kind="plan", run_id="a", status="done"), Job(kind="execute", run_id="b", status="failed", error="boom")])
+        db.commit()
+    j = c.get("/api/v1/jobs", headers=H).json()
+    assert j["counts"] == {"done": 1, "failed": 1} and j["recent_failed"][0]["error"] == "boom"
+    t = c.get("/api/v1/targets", headers=H).json()["orders-api"]
+    assert {"environments", "max_tps", "sandbox", "auth", "test_users", "openapi"} <= set(t)
+    assert "auth_env" not in t and "base_url" not in t  # nothing that locates a secret or the system
+    assert c.get("/api/v1/jobs").status_code == 401 and c.get("/api/v1/targets").status_code == 401
