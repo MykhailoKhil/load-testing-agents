@@ -77,3 +77,11 @@ def test_real_ramp_sends_fewer_requests_than_a_flat_step(tmp_path):
     finally:
         srv.shutdown()
     assert ramp["failures"] == 0 and 0 < ramp["requests"] < flat["requests"]  # ~18 vs ~36
+
+
+def test_tps_at_matches_the_stages_and_users_at_is_its_ceiling():
+    from app.execution.profiles import tps_at
+
+    st = [{"duration_seconds": 10, "target_tps": 10}, {"duration_seconds": 10, "target_tps": 30, "ramp": True}]
+    assert tps_at(st, 5) == 10.0 and tps_at(st, 15) == 20.0 and tps_at(st, 20) is None
+    assert users_at(st, 12, 1) == 14 and users_at(st, 12, 4) == 4  # 14 tps: 14 users at 1 rps each, ceil(14/4)=4 at 4 rps

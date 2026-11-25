@@ -26,7 +26,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 ## Phase 3 - Execution (week 3)
 - [ ] Script Generator (Locust from controlled templates, committed to Git)
 - [x] Plan reviewer: static, advisory checks stored on the run and posted to Jira (warm-up, peak hold, duplicate data, idempotency, which data changes...). Code, not an LLM; there are no generated scripts to review
-- [x] Workload adapter: spec stages -> Locust `LoadShape` (step stages only; users == TPS at 1 rps/user); ramp, sine and spike profiles done (`app/execution/profiles.py`); arrival-rate (open model) still open; Locust master + local worker processes (up to one per core) done, multi-machine workers on Kubernetes still open
+- [x] Workload adapter: spec stages -> Locust `LoadShape` (step stages only; users == TPS at 1 rps/user); ramp, sine and spike profiles done (`app/execution/profiles.py`); open arrival model done (`model: "open"`); Locust master + local worker processes (up to one per core) done, multi-machine workers on Kubernetes still open
 - [~] Execution API: `/start` + `/results` with a local Locust subprocess runner (`app/execution/locust.py`); Kubernetes Job + master/workers still open
 - [ ] Execution namespace isolation (ResourceQuota, LimitRange, NetworkPolicy, node pool)
 - [ ] Artifact collection to Spaces (stats.csv, failures.csv, report.html, metadata.json with SHAs/digest)

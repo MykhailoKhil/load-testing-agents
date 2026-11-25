@@ -39,6 +39,7 @@ class TestPlanSchema(BaseModel):
     test_type: TestType
     stages: list[WorkloadStage] = Field(default_factory=list)
     profile: LoadProfile | None = None  # when set, it replaces `stages`
+    arrival_model: Literal["closed", "open"] = "closed"
     workers: int = Field(gt=0)
     rationale: str = ""
 

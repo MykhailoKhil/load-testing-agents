@@ -75,4 +75,4 @@ Built-in `orders-api` variables, used only without `TARGETS_FILE`: `TARGET_ORDER
 ## Set by the runner for the Locust processes (do not set yourself)
 
 `SPEC_JSON` (the approved plan), `AUTH_HEADER_NAME` and `AUTH_HEADER_VALUE` (from the target's secret),
-`USERS_FILE`, `WORKER_COUNT`.
+`USERS_FILE`, `WORKER_COUNT`, `OUT_DIR` (where the open-model counters are written).

@@ -32,7 +32,7 @@ def call(http: httpx.Client, method: str, path: str, body: dict | None = None):
 def _plan_line(spec: dict) -> str:
     stages = " -> ".join(f"{s['target_tps']}tps{'~' if s.get('ramp') else ''} x {s['duration_seconds']}s" for s in spec["stages"])
     what = ("scenario " + " > ".join(s["name"] for s in spec["steps"])) if spec.get("steps") else f"{spec['method']} {spec['path']}"
-    return f"{what} | {stages}"
+    return f"{what} | {stages}" + (" | open model" if spec.get("model") == "open" else "")
 
 
 def format_runs(runs: list[dict]) -> str:

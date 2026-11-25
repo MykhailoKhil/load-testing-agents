@@ -63,6 +63,9 @@ def review_plan(spec: TestRunSpec) -> list[dict]:
         if s.method in MUTATING and not s.expect_status:
             add("info", "any success status", f"'{s.name}' counts every status below 400 as success; set expect_status (for example [201])")
 
+    if spec.model == "open":
+        add("info", "open model", f"iterations start at the planned rate whatever the target does; if it slows down, requests pile up "
+            f"(in flight is capped at max(100, 5 x peak) = {max(100, 5 * peak)}) instead of the load easing off")
     if spec.sla.p99_ms is None and spec.sla.error_rate is None:
         add("info", "thin SLA", "only p95 is specified; the default error cap of 1% applies and p99 is not checked")
     if peak > USERS_PER_PROCESS and spec.workers < 2:

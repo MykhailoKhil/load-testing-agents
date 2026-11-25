@@ -126,7 +126,10 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
     # shortcut: local subprocesses; Kubernetes Job + Locust master/workers replaces this.
     # The template always sees a list of steps, even for a single endpoint.
     payload = {**spec.model_dump(mode="json"), "steps": [s.model_dump(mode="json") for s in spec.effective_steps()]}
-    env = {**os.environ, "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT), "WORKER_COUNT": str(n)}
+    env = {**os.environ, "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT), "WORKER_COUNT": str(n),
+           "OUT_DIR": str(out_dir)}
+    for old in out_dir.glob("open_model-*.json"):  # counters of an earlier run in the same directory
+        old.unlink()
     target = TARGETS.get(spec.target_id)
     users = resolve_users(target, spec) if target else None
     if users:
@@ -179,6 +182,11 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
         result["generator"] = {"cpu_avg": round(max(sum(c) / len(c) for c in busy), 1),
                                "cpu_max": round(max(max(c) for c in busy), 1),
                                "samples": max(len(c) for c in busy), "processes": n, "processes_wanted": wanted}
+    counters = [json.loads(f.read_text()) for f in out_dir.glob("open_model-*.json")]
+    if spec.model == "open" and counters:  # summed over the generator processes
+        total = {k: sum(c[k] for c in counters) for k in ("scheduled", "dropped", "resynced", "max_in_flight")}
+        result["open_model"] = {**total, "planned": round(sum(s.duration_seconds * s.target_tps / (2 if s.ramp else 1)
+                                                               for s in spec.stages))}
     if users:
         result["user_pool"] = {"rows": users[1], "peak_virtual_users": max(s.target_tps for s in spec.stages)}
     result["sla"] = check_sla(spec, result)

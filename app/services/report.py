@@ -29,6 +29,10 @@ def build_report(run_id: str, spec: TestRunSpec, result: dict, findings: list[di
         for key, label in (("latency_breach", "p95 limit first exceeded"), ("error_breach", "error budget first exceeded")):
             b = tl.get(key)
             lines.append(f"- {label}: " + (f"from t={b['t']}s with {b['users']} virtual users (about {b['users']} iterations/s; measured {b['rps']} rps)" if b else "never"))
+    om = result.get("open_model")
+    if om:
+        lines += ["", f"Open arrival model: {om['scheduled']} of about {om['planned']} planned iterations were started, "
+                      f"{om['dropped']} dropped, at most {om['max_in_flight']} in flight at once"]
     if result.get("generator"):
         g = result["generator"]
         lines += ["", f"Load generator CPU: avg {g['cpu_avg']}% / max {g['cpu_max']}% of one core ({g['samples']} samples)"]

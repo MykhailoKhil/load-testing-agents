@@ -6,8 +6,8 @@ MAX_STAGES = 300
 RESOLUTION_SECONDS = 5  # one stage per this many seconds of a sine
 
 
-def users_at(stages: list[dict], t: float, user_rps: float = 1) -> int | None:
-    """Virtual users wanted `t` seconds into the run, or None when the run is over.
+def tps_at(stages: list[dict], t: float) -> float | None:
+    """The planned TPS `t` seconds into the run, or None when the run is over.
 
     A `ramp` stage moves linearly from the previous stage's TPS (0 for the first) to its own.
     """
@@ -15,11 +15,16 @@ def users_at(stages: list[dict], t: float, user_rps: float = 1) -> int | None:
     for st in stages:
         d = st["duration_seconds"]
         if t < d:
-            tps = prev + (st["target_tps"] - prev) * (t / d) if st.get("ramp") else st["target_tps"]
-            return max(1, math.ceil(tps / user_rps))
+            return prev + (st["target_tps"] - prev) * (t / d) if st.get("ramp") else float(st["target_tps"])
         t -= d
         prev = st["target_tps"]
     return None
+
+
+def users_at(stages: list[dict], t: float, user_rps: float = 1) -> int | None:
+    """Virtual users wanted `t` seconds into the run (closed model), or None when the run is over."""
+    tps = tps_at(stages, t)
+    return None if tps is None else max(1, math.ceil(tps / user_rps))
 
 
 def expand(kind: str, base_tps: int, peak_tps: int, duration_seconds: int,

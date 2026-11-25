@@ -111,6 +111,12 @@ def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
             [f"errors exceeded the budget from t={b['t']}s, with {b['users']} virtual users (planned load about {b['users']} iterations/s; "
              f"measured {b['rps']} rps, a lagging 10 s average)"],
             None, [f"Check target logs and saturation around t={b['t']}s"])
+    om = result.get("open_model")
+    if om and om["dropped"]:
+        add("high", "Arrival schedule could not be kept",
+            [f"{om['dropped']} of {om['scheduled']} arrivals were dropped because {om['max_in_flight']} iterations were already in flight"],
+            "The target slowed or hung so much that the generator hit its in-flight cap; the load actually applied was lower than planned",
+            ["Treat the result as a failure of the target under this arrival rate", "Look at the target's saturation at the time"])
     pool = result.get("user_pool")
     if pool and pool["rows"] < pool["peak_virtual_users"]:
         add("info", "Test accounts reused",

@@ -11,6 +11,9 @@ PROMPT = """Design a performance test plan for these requirements (JSON):
 Return test_type, stages (duration_seconds, target_tps, ramp: true to move linearly from the previous
 stage's TPS; use stages for warm-up, ramp-up, steady state, cool-down), workers and a short rationale. If the requirements ask for sinusoidal or spike load, return `profile` (kind sine or spike, base_tps,
 peak_tps, duration_seconds, period_seconds for sine, spike_seconds for spike) instead of stages.
+Set arrival_model to "open" only when the requirements describe traffic that arrives at a given rate
+regardless of how fast the system answers (requests per second from many independent clients); use
+"closed" (default) for a fixed number of concurrent users.
 Do not return SLA values; they come from the requirements.
 If the requirements contain workload_notes, follow them exactly: the shape, the peak and the total duration
 (for example a 2-minute spike test is 120 seconds, not more). target_tps means scenario iterations per second. Use only numbers supported by the requirements. HARD LIMITS (the plan is rejected if exceeded):
@@ -73,6 +76,7 @@ def test_designer_agent(state: dict, llm: LLM) -> dict:
         test_type=plan.test_type,
         target_id=req.service,
         stages=stages,
+        model=plan.arrival_model,
         workers=plan.workers,
         **(
             {"steps": req.steps}

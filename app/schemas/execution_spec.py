@@ -119,6 +119,9 @@ class TestRunSpec(BaseModel):
     path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/{}|-]*$")  # no scheme/host: URL comes from the target registry
     request: RequestTemplate = Field(default_factory=RequestTemplate)
     steps: list[Step] = Field(default_factory=list, max_length=20)
+    # closed: a fixed number of virtual users, each waiting for its own responses (load follows response time).
+    # open: new iterations start on a schedule at the planned rate, whatever the target is doing.
+    model: Literal["closed", "open"] = "closed"
     stages: list[WorkloadStage] = Field(min_length=1, max_length=MAX_STAGES)
     workers: int = Field(gt=0)
     sla: SLA
