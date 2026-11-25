@@ -14,6 +14,7 @@ from app.execution.policy import TARGETS
 from app.monitoring.prometheus import PrometheusClient
 from app.analysis.review import review_plan, summarize
 from app.services.context import confluence_context
+from app.redact import redact, safe_error
 from app.services.metadata import build_metadata
 from app.services.notify import notify_jira
 from app.services.report import build_report
@@ -24,10 +25,19 @@ from app.db.session import SessionLocal
 logger = logging.getLogger(__name__)
 
 
+def artifact_dir(run_id: str) -> Path:
+    """The run's folder, guaranteed to be inside ARTIFACTS_DIR even if a run id were ever malformed."""
+    base = Path(settings.ARTIFACTS_DIR).resolve()
+    out = (base / run_id).resolve()
+    if base not in out.parents:
+        raise ValueError(f"unsafe run id: {run_id!r}")
+    return out
+
+
 def _notify(db, run_id: str, issue_key: str | None, text: str) -> None:
     """Tell the Jira issue what happened. A notification failure is logged, never fatal."""
     try:
-        if notify_jira(issue_key, text):
+        if notify_jira(issue_key, redact(text)):
             db.add(AuditLog(run_id=run_id, actor="system", action="jira-comment"))
     except Exception as e:
         db.add(AuditLog(run_id=run_id, actor="system", action=f"jira-comment-failed: {type(e).__name__}"[:100]))
@@ -50,7 +60,7 @@ def plan_run(run_id: str, jira_issue: str, issue_text: str, llm: LLM) -> None:
             run.review = review_plan(TestRunSpec.model_validate(plan))
             run.status, action = "pending_plan_approval", "plan-ready"
         except Exception as e:  # the failure is data for the human, not a crash
-            run.status, run.error, action = "failed", f"{type(e).__name__}: {e}"[:1000], "plan-failed"
+            run.status, run.error, action = "failed", safe_error(e), "plan-failed"
         db.add(AuditLog(run_id=run_id, actor="system", action=action))
         if run.status == "pending_plan_approval":
             s = run.spec
@@ -91,19 +101,19 @@ def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=
         try:
             spec = TestRunSpec.model_validate(run.spec)
             base_url = TARGETS[spec.target_id].base_url
-            result = runner(spec, base_url, Path(settings.ARTIFACTS_DIR) / run_id)
+            result = runner(spec, base_url, artifact_dir(run_id))
             try:  # missing infra data must never fail a finished load test
                 infra = infra_collector(spec, sum(s.duration_seconds for s in spec.stages))
                 if infra is not None:
                     result["infrastructure"] = infra
             except Exception as e:
-                result["infrastructure_error"] = f"{type(e).__name__}: {e}"[:300]
+                result["infrastructure_error"] = safe_error(e, 300)
             try:  # time series let us say what moved when the latency broke
                 series = series_collector(spec, result.get("timeline"))
                 if series:
                     result["infrastructure_series"] = series
             except Exception as e:
-                result["infrastructure_series_error"] = f"{type(e).__name__}: {e}"[:300]
+                result["infrastructure_series_error"] = safe_error(e, 300)
             base = get_baseline(db, run.service, run.environment)
             if base is not None:
                 if base.metrics.get("stages") == spec.model_dump(mode="json")["stages"]:
@@ -119,23 +129,23 @@ def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=
                     try:
                         analysis = analyst_agent(result, findings, llm_factory()).model_dump()
                     except Exception as e:
-                        result["analysis_error"] = f"{type(e).__name__}: {e}"[:300]
+                        result["analysis_error"] = safe_error(e, 300)
                 result["analysis"] = analysis
                 run.report = build_report(run_id, spec, result, findings, analysis)
-                out = Path(settings.ARTIFACTS_DIR) / run_id
+                out = artifact_dir(run_id)
                 out.mkdir(parents=True, exist_ok=True)
                 (out / "report.md").write_text(run.report)
             except Exception as e:
-                result["report_error"] = f"{type(e).__name__}: {e}"[:300]
+                result["report_error"] = safe_error(e, 300)
             run.result = result
             run.status, action = "finished", "run-finished"
         except Exception as e:
-            run.status, run.error, action = "failed", f"{type(e).__name__}: {e}"[:1000], "run-failed"
+            run.status, run.error, action = "failed", safe_error(e), "run-failed"
         with db.no_autoflush:  # read the committed status without writing our pending outcome first
             current = db.scalar(select(TestRun.status).where(TestRun.id == run_id))
             final = "cancelled" if current == "cancelled" else run.status
             try:  # the fingerprint of the run, next to its artifacts; a write problem never changes the outcome
-                out = Path(settings.ARTIFACTS_DIR) / run_id
+                out = artifact_dir(run_id)
                 out.mkdir(parents=True, exist_ok=True)
                 started = db.scalar(select(Job.started_at).where(Job.run_id == run_id, Job.kind == "execute").order_by(Job.id.desc()))
                 meta = build_metadata(run_id, TestRunSpec.model_validate(run.spec), final, started, run.approved_by,

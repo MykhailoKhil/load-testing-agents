@@ -99,6 +99,16 @@ def processes_needed(spec: TestRunSpec) -> tuple[int, int]:
     return wanted, max(1, min(wanted, spec.workers, os.cpu_count() or 1))
 
 
+# What the Locust child gets from our environment. Not the API keys, database URL or tokens of this server:
+# the child only needs to run Python; the target's own secret is added below, on purpose and alone.
+_ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ", "PYTHONHASHSEED", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                  "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+
+
+def _child_env() -> dict:
+    return {k: v for k, v in os.environ.items() if k in _ENV_ALLOWLIST}
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -126,7 +136,7 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
     # shortcut: local subprocesses; Kubernetes Job + Locust master/workers replaces this.
     # The template always sees a list of steps, even for a single endpoint.
     payload = {**spec.model_dump(mode="json"), "steps": [s.model_dump(mode="json") for s in spec.effective_steps()]}
-    env = {**os.environ, "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT), "WORKER_COUNT": str(n),
+    env = {**_child_env(), "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT), "WORKER_COUNT": str(n),
            "OUT_DIR": str(out_dir)}
     for old in out_dir.glob("open_model-*.json"):  # counters of an earlier run in the same directory
         old.unlink()

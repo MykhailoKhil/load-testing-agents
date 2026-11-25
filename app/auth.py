@@ -79,7 +79,7 @@ def authenticate(x_api_key: str = Header(default="")) -> Principal:
         if principal is None:
             raise HTTPException(401, "invalid api key")
         return principal
-    if not settings.API_KEY or not hmac.compare_digest(x_api_key, settings.API_KEY):
+    if not settings.API_KEY or not hmac.compare_digest(x_api_key.encode(), settings.API_KEY.encode()):  # bytes: str would raise on non-ASCII
         raise HTTPException(401, "invalid api key")
     return _SHARED
 

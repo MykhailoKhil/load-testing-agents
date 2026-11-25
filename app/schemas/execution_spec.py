@@ -43,6 +43,16 @@ FORBIDDEN_HEADERS = {"authorization", "cookie", "host", "content-length", "proxy
 MAX_REQUEST_BYTES = 10_000
 # A credential header is allowed only when its whole value comes from a login step: "Bearer {{var:token}}".
 _FROM_VAR = re.compile(r"^(Bearer )?\{\{var:[a-z_][a-z0-9_]{0,30}\}\}$")
+_RUN_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"  # becomes a directory name: no slashes, no leading dot
+
+
+def _safe_path(v: str) -> str:
+    """A plan reaches only the target's own tree: no '..' or '.' segments, no encoded dots, no '//'."""
+    if any(seg in ("..", ".") for seg in v.split("/")) or re.search(r"%2e|%2f|%5c", v, re.IGNORECASE) or "//" in v:
+        raise ValueError("path must not contain '..', '.', encoded dots or slashes, or '//'")
+    return v
+
+
 _PAYMENT_PATH = re.compile(r"pay|checkout|charge|billing|refund", re.IGNORECASE)
 _NAME = r"^[a-z_][a-z0-9_]{0,30}$"
 
@@ -89,7 +99,7 @@ class Step(BaseModel):
     @classmethod
     def _path_placeholders(cls, v):
         validate_placeholders(v)  # e.g. /cart/{{var:cart_id}}
-        return v
+        return _safe_path(v)
 
     @field_validator("extract")
     @classmethod
@@ -110,7 +120,7 @@ class TestRunSpec(BaseModel):
     Either one endpoint (method + path + request) or a scenario (`steps`), not both.
     """
 
-    run_id: str
+    run_id: str = Field(pattern=_RUN_ID)
     service: str
     environment: Environment
     test_type: TestType
@@ -126,6 +136,11 @@ class TestRunSpec(BaseModel):
     workers: int = Field(gt=0)
     sla: SLA
     script_commit_sha: str
+
+    @field_validator("path")
+    @classmethod
+    def _single_path_is_safe(cls, v):
+        return None if v is None else _safe_path(v)
 
     @model_validator(mode="after")
     def _one_endpoint_or_steps(self):

@@ -108,6 +108,8 @@ Each run writes `artifacts/<run id>/metadata.json` next to the Locust CSV/HTML a
 
 By default one shared `API_KEY` does everything and `approved_by` is just a label anyone can type. For a team set `API_KEYS_FILE`: every person has their own key (stored only as a SHA-256 hash; make one with `python -m app.auth new-key anna approver,operator`) and roles `viewer`, `operator` (create, start, cancel, baseline), `approver` (approve or reject), `admin`. The audit log then records the person the key belongs to, whatever the request says. `REQUIRE_TWO_PERSON_APPROVAL=1` makes the person who approves the execution differ from the one who approved the plan. Details and the role table: [docs/configuration.md](docs/configuration.md). Not covered: single sign-on, key expiry or rotation, per-service permissions, rate limits.
 
+Security notes, what was fixed in review and what is not covered: [SECURITY.md](SECURITY.md).
+
 ## Using it from the command line
 
 `python -m app.cli` wraps the REST API (`AIPTS_URL`, default `http://localhost:8000`; `AIPTS_API_KEY` or `API_KEY`):

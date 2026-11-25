@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.ai.factory import get_llm
+from app.redact import safe_error
 from app.config import settings
 from app.db.models import AuditLog, Job, TestRun
 from app.db.session import SessionLocal
@@ -61,7 +62,7 @@ def process(claimed, runner=None, llm_factory=None) -> None:
             raise ValueError(f"unknown job kind {kind!r}")
         _finish(job_id, "done")
     except Exception as e:
-        _finish(job_id, "failed", f"{type(e).__name__}: {e}")
+        _finish(job_id, "failed", safe_error(e, 500))
 
 
 def drain(runner=None, llm_factory=None) -> int:
@@ -110,7 +111,7 @@ class Worker:
                 else:
                     process(claimed)
             except Exception as e:  # a database blip must not kill the worker for good
-                self.last_error = f"{type(e).__name__}: {e}"
+                self.last_error = safe_error(e)
                 logger.exception("job worker error, retrying")
                 self._stop.wait(max(settings.WORKER_POLL_SECONDS, 1.0))
 
