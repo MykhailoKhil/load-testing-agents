@@ -1,3 +1,5 @@
+import json
+import logging
 from pathlib import Path
 
 from sqlalchemy import select
@@ -7,16 +9,19 @@ from app.ai.client import LLM
 from app.agents.analyst import analyst_agent
 from app.analysis.rules import analyze
 from app.config import settings
-from app.db.models import AuditLog, TestRun
+from app.db.models import AuditLog, Job, TestRun
 from app.execution.policy import TARGETS
 from app.monitoring.prometheus import PrometheusClient
 from app.analysis.review import review_plan, summarize
 from app.services.context import confluence_context
+from app.services.metadata import build_metadata
 from app.services.notify import notify_jira
 from app.services.report import build_report
 from app.services.baseline import detect_regression, get_baseline
 from app.schemas.execution_spec import TestRunSpec
 from app.db.session import SessionLocal
+
+logger = logging.getLogger(__name__)
 
 
 def _notify(db, run_id: str, issue_key: str | None, text: str) -> None:
@@ -128,6 +133,16 @@ def execute_run(run_id: str, runner, infra_collector=collect_infra, llm_factory=
             run.status, run.error, action = "failed", f"{type(e).__name__}: {e}"[:1000], "run-failed"
         with db.no_autoflush:  # read the committed status without writing our pending outcome first
             current = db.scalar(select(TestRun.status).where(TestRun.id == run_id))
+            final = "cancelled" if current == "cancelled" else run.status
+            try:  # the fingerprint of the run, next to its artifacts; a write problem never changes the outcome
+                out = Path(settings.ARTIFACTS_DIR) / run_id
+                out.mkdir(parents=True, exist_ok=True)
+                started = db.scalar(select(Job.started_at).where(Job.run_id == run_id, Job.kind == "execute").order_by(Job.id.desc()))
+                meta = build_metadata(run_id, TestRunSpec.model_validate(run.spec), final, started, run.approved_by,
+                                      run.plan_approved_by, None if final == "cancelled" else run.result)
+                (out / "metadata.json").write_text(json.dumps(meta, indent=2, default=str))
+            except Exception:
+                logger.exception("could not write metadata.json for %s", run_id)
         if current == "cancelled":  # a cancel landed while the test was running
             run.status, run.result, run.report, run.error = "cancelled", None, None, None  # partial numbers must not look like a result
             db.add(AuditLog(run_id=run_id, actor="system", action="run-stopped"))

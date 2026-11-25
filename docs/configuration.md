@@ -12,6 +12,7 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 | `API_KEYS_FILE` | empty | JSON of per-person keys and roles (see "Who may do what"). When set, the shared `API_KEY` stops working |
 | `REQUIRE_TWO_PERSON_APPROVAL` | unset | `1`: the execution must be approved by someone other than who approved the plan |
 | `JIRA_WEBHOOK_SECRET` | empty | HMAC secret of the Jira webhook (`X-Hub-Signature`). Empty rejects every webhook |
+| `GIT_SHA` | asked of git | Version of the platform written into each run's `metadata.json` (the Docker image sets it at build time) |
 | `ARTIFACTS_DIR` | `artifacts` | Where Locust CSV/HTML/logs and `report.md` are written |
 | `APPROVAL_TTL_SECONDS` | `86400` | How long a plan or execution approval stays valid |
 | `MAX_PARALLEL_RUNS` | `1` | Tests running at the same time |

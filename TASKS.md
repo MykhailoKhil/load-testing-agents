@@ -29,7 +29,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] Workload adapter: spec stages -> Locust `LoadShape` (step stages only; users == TPS at 1 rps/user); ramp, sine and spike profiles done (`app/execution/profiles.py`); open arrival model done (`model: "open"`); Locust master + local worker processes (up to one per core) done, multi-machine workers on Kubernetes still open
 - [~] Execution API: `/start` + `/results` with a local Locust subprocess runner (`app/execution/locust.py`); Kubernetes Job + master/workers still open
 - [ ] Execution namespace isolation (ResourceQuota, LimitRange, NetworkPolicy, node pool)
-- [ ] Artifact collection to Spaces (stats.csv, failures.csv, report.html, metadata.json with SHAs/digest)
+- [~] Artifacts: stats/failures CSV, report.html, report.md and metadata.json (spec fingerprint, script hash, platform git sha, versions, approvers) written locally; upload to Spaces/S3 and container image digest still open
 - [x] Execution approval gate + `/start` re-validation, max parallel runs, global TPS budget, cancel of a running test, `/stop-all` (auto-abort on live thresholds and cross-process stop still open)
 - **Done when:** approved plan runs on staging and artifacts are stored.
 
@@ -53,7 +53,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 
 ## Phase 6 - Production readiness (week 6)
 - [~] RBAC: per-person hashed keys, roles, identity from the key, optional two-person approval (audit log existed). Open: SSO, key expiry/rotation, per-service permissions, an audit entry for every agent step
-- [ ] Retry/recovery, platform self-monitoring
+- [~] Recovery after restarts (queue) and platform metrics (`/api/v1/metrics`); retry of failed runs, alert rules, dashboards still open
 - [~] Agent evaluation suite: 12 cases, `python -m app.evals` (requirements accuracy, no invented SLA, refusal on missing data, injection, credential leakage, limits, sine/spike, made-up endpoint); 12/12 on the last run through OmniRoute. Open: 30-50 cases from real Jira issues, RCA accuracy, running it in CI against a model
 - [x] GitHub Actions CI: tests on push/PR (`.github/workflows/ci.yml`); lint, type check, container build/scan and deploy stay open (no deploy planned yet)
 - [ ] (deferred, no cloud spend for now) Terraform / Kubernetes manifests (control-plane, execution-plane, monitoring)

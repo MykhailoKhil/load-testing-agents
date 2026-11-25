@@ -418,3 +418,66 @@ def test_jobs_and_targets_overview(c):
     assert {"environments", "max_tps", "sandbox", "auth", "test_users", "openapi"} <= set(t)
     assert "auth_env" not in t and "base_url" not in t  # nothing that locates a secret or the system
     assert c.get("/api/v1/jobs").status_code == 401 and c.get("/api/v1/targets").status_code == 401
+
+
+def test_every_run_leaves_a_metadata_file_that_says_how_to_repeat_it_and_holds_no_secret(c, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from app.config import settings
+    from app.execution.policy import TargetPolicy
+
+    from app.api.routes import test_runs
+
+    t = test_runs.TARGETS["orders-api"]
+    monkeypatch.setitem(test_runs.TARGETS, "orders-api", TargetPolicy(
+        t.base_url, t.allowed_environments, t.max_tps, t.max_duration_seconds, t.max_workers,
+        auth_type="bearer", auth_env="META_SECRET_VAR"))
+    monkeypatch.setenv("META_SECRET_VAR", "s3cr3t-token-value")
+    monkeypatch.setenv("GIT_SHA", "abc123def")
+    run = _finish(c, "meta1", result(100.0))
+    assert run["status"] == "finished"
+    text = (Path(settings.ARTIFACTS_DIR) / "meta1" / "metadata.json").read_text()
+    meta = json.loads(text)
+    assert meta["run_id"] == "meta1" and meta["status"] == "finished" and meta["platform_git_sha"] == "abc123def"
+    assert len(meta["spec_fingerprint"]) == 64
+    assert meta["script_hash"] == template_hash() and meta["spec"]["target_id"] == "orders-api"
+    assert meta["versions"]["locust"] and meta["processes"]["wanted"] == 2 and 1 <= meta["processes"]["used"] <= 2  # a 1000 TPS peak needs two processes
+    assert meta["target"]["auth_type"] == "bearer" and meta["result_summary"]["requests"] == 100
+    assert meta["plan_approved_by"] == "mike" and meta["execution_approved_by"] == "mike"
+    assert "s3cr3t-token-value" not in text and "META_SECRET_VAR" not in text  # neither the secret nor where it lives
+
+
+def test_a_cancelled_run_is_recorded_as_cancelled_with_no_result_in_its_metadata(c):
+    import json
+    from pathlib import Path
+
+    from app.config import settings
+    from app.db.models import TestRun
+    from app.services.test_run_service import execute_run
+
+    _ready(c, "meta2")
+    with dbs.SessionLocal() as db:
+        db.get(TestRun, "meta2").status = "running"
+        db.commit()
+
+    def cancelled_midway(spec, base_url, out_dir):
+        c.post("/api/v1/test-runs/meta2/cancel", json=WHO, headers=H)
+        return fake_runner(spec, base_url, out_dir)
+
+    execute_run("meta2", cancelled_midway)
+    meta = json.loads((Path(settings.ARTIFACTS_DIR) / "meta2" / "metadata.json").read_text())
+    assert meta["status"] == "cancelled" and meta["result_summary"] is None
+
+
+def test_platform_metrics_in_prometheus_format(c):
+    from app.db.models import Job
+
+    make(c)
+    with dbs.SessionLocal() as db:
+        db.add(Job(kind="plan", run_id="x", status="queued"))
+        db.commit()
+    text = c.get("/api/v1/metrics", headers=H).text
+    assert 'aipts_runs{status="pending_plan_approval"} 1' in text and 'aipts_jobs{status="queued"} 1' in text
+    assert "# TYPE aipts_oldest_queued_job_age_seconds gauge" in text and "aipts_running_tests 0" in text
+    assert c.get("/api/v1/metrics").status_code == 401

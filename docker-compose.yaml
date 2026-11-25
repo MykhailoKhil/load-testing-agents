@@ -12,7 +12,10 @@ services:
       interval: 3s
       retries: 10
   api:
-    build: .
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}  # recorded in each run's metadata.json: GIT_SHA=$(git rev-parse HEAD) docker compose up --build
     # Anything else (OPENAI_API_KEY, TARGET_*, JIRA_*...) goes in a git-ignored .env next to this file.
     env_file:
       - path: .env

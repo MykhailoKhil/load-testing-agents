@@ -100,6 +100,10 @@ docs/  scripts/
 
 See [TASKS.md](TASKS.md). Phases: Foundation, AI agents, Execution, Observability, AI analysis, Production readiness. The six-week estimate assumes one experienced engineer and that Locust, Prometheus and Kubernetes already exist. It is a guide, not a commitment.
 
+## Reproducing a run, and watching the platform
+
+Each run writes `artifacts/<run id>/metadata.json` next to the Locust CSV/HTML and `report.md`: the exact plan and its fingerprint, the hash of the Locust code, the platform's git commit (`GIT_SHA`, set at Docker build with `GIT_SHA=$(git rev-parse HEAD) docker compose up --build`, else asked of git), Python and Locust versions, the target's base URL and limits (never the secret or the name of its variable), how many processes it used, who approved the plan and the execution, and the start and finish times. `GET /api/v1/metrics` exposes the platform's own state in Prometheus text format: runs and jobs by status, running tests, and `aipts_oldest_queued_job_age_seconds` (alert when it keeps growing: nothing is picking up work). It needs the same `X-API-Key` as every other endpoint.
+
 ## Who may do what
 
 By default one shared `API_KEY` does everything and `approved_by` is just a label anyone can type. For a team set `API_KEYS_FILE`: every person has their own key (stored only as a SHA-256 hash; make one with `python -m app.auth new-key anna approver,operator`) and roles `viewer`, `operator` (create, start, cancel, baseline), `approver` (approve or reject), `admin`. The audit log then records the person the key belongs to, whatever the request says. `REQUIRE_TWO_PERSON_APPROVAL=1` makes the person who approves the execution differ from the one who approved the plan. Details and the role table: [docs/configuration.md](docs/configuration.md). Not covered: single sign-on, key expiry or rotation, per-service permissions, rate limits.
