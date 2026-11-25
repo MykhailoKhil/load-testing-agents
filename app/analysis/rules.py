@@ -10,8 +10,13 @@ RPS_SHORTFALL = 0.80
 
 
 def _planned_avg_tps(spec: TestRunSpec) -> float:
-    total = sum(s.duration_seconds for s in spec.stages)
-    return sum(s.target_tps * s.duration_seconds for s in spec.stages) / total
+    total, area, prev = 0, 0.0, 0.0
+    for s in spec.stages:
+        level = (prev + s.target_tps) / 2 if s.ramp else s.target_tps  # a ramp averages its two ends
+        area += level * s.duration_seconds
+        total += s.duration_seconds
+        prev = s.target_tps
+    return area / total
 
 
 def analyze(spec: TestRunSpec, result: dict) -> list[dict]:

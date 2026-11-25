@@ -2,11 +2,11 @@
 import csv
 import itertools
 import json
-import math
 import os
 
 from locust import FastHttpUser, LoadTestShape, constant_throughput, task
 
+from app.execution.profiles import users_at
 from app.execution.templating import get_path, render
 
 SPEC = json.loads(os.environ["SPEC_JSON"])
@@ -72,12 +72,8 @@ class ApiUser(FastHttpUser):
 
 
 class StageShape(LoadTestShape):
-    """Step through spec stages; each stage's target_tps becomes that many users."""
+    """Follow the spec stages (steps or ramps); the wanted TPS becomes that many users."""
 
     def tick(self):
-        t = self.get_run_time()
-        for stage in SPEC["stages"]:
-            if t < stage["duration_seconds"]:
-                return math.ceil(stage["target_tps"] / USER_RPS), 100
-            t -= stage["duration_seconds"]
-        return None
+        users = users_at(SPEC["stages"], self.get_run_time(), USER_RPS)
+        return None if users is None else (users, 100)

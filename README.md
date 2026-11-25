@@ -144,6 +144,14 @@ The URL comes from the operator's target config, never from the plan or the Jira
 
 Not supported yet: OAuth redirects, 2FA, token refresh mid-test, request signing, branching or loops inside a scenario, several scenarios with weights, Confluence as context.
 
+## Load shapes
+
+`stages` are steps by default; add `"ramp": true` to move linearly from the previous stage's TPS to that stage's TPS (the first ramp starts near 0). Instead of stages the Designer can return a `profile`, and code expands it:
+- `sine`: `base_tps`, `peak_tps`, `duration_seconds`, `period_seconds`; starts at base, peaks mid-cycle (one stage per 5 s, coarser for runs over 25 min so a plan stays under 300 stages).
+- `spike`: `base_tps`, `peak_tps`, `duration_seconds`, `spike_seconds`; base, a burst at peak, base.
+
+The same TPS, duration, worker and request-rate limits apply to the expanded stages. One virtual user is about one iteration per second, so a single Locust process is limited; very large peaks (the 50k TPS idea) need distributed workers, which do not exist yet.
+
 ## Background jobs
 
 Planning (Jira issue -> plan) and test runs are rows in a `jobs` table, not in-memory background tasks, so they survive a restart. `WORKER_MODE` chooses who runs them: `thread` (default, a worker thread inside the API), `external` (run `python -m app.worker` separately), `inline` (tests). After a restart: a planning job that was running is queued again (up to `JOB_MAX_ATTEMPTS`); a load test that was running is **not** repeated, its run is marked failed and needs a new approval. This assumes one worker process (see the shortcut note in `app/services/jobs.py`). A Redis/Celery queue was not needed; the table is enough until several workers are required.

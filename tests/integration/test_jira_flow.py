@@ -213,3 +213,27 @@ def test_confluence_text_reaches_the_prompt_and_the_jira_note(c, monkeypatch):
     monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
     hook(c, Spy(GOOD))
     assert "p95 below 300 ms" in seen[0] and "Confluence page 'Perf plan'" in comments[0]
+
+
+def test_a_sine_profile_becomes_stages_and_must_respect_the_limits(c):
+    from app.schemas.test_plan import LoadProfile
+
+    class Sine(FakeLLM):
+        def __init__(self, peak):
+            super().__init__(GOOD)
+            self.peak = peak
+
+        def structured_output(self, prompt, schema):
+            if schema is RequirementsSchema:
+                return self.req
+            return TestPlanSchema(test_type="load", workers=2, profile=LoadProfile(
+                kind="sine", base_tps=10, peak_tps=self.peak, duration_seconds=60, period_seconds=30))
+
+    hook(c, Sine(500))
+    spec = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()["spec"]
+    assert len(spec["stages"]) == 12 and max(s["target_tps"] for s in spec["stages"]) == 500
+    hook(c, Sine(900), key="PERF-2")  # above the expected 1000? no: 900 is allowed; use the TPS cap instead
+    assert c.get("/api/v1/test-runs/perf-PERF-2", headers=H).json()["status"] == "pending_plan_approval"
+    hook(c, Sine(5000), key="PERF-3")  # above the requirements' expected TPS (1000): rejected after one retry
+    run = c.get("/api/v1/test-runs/perf-PERF-3", headers=H).json()
+    assert run["status"] == "failed" and "violates limits" in run["error"]

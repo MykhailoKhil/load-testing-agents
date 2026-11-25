@@ -8,8 +8,10 @@ from app.schemas.test_plan import TestPlanSchema
 PROMPT = """Design a performance test plan for these requirements (JSON):
 {requirements}
 
-Return test_type, stages (duration_seconds, target_tps: warm-up, ramp-up, steady state, cool-down),
-workers and a short rationale. Do not return SLA values; they come from the requirements.
+Return test_type, stages (duration_seconds, target_tps, ramp: true to move linearly from the previous
+stage's TPS; use stages for warm-up, ramp-up, steady state, cool-down), workers and a short rationale. If the requirements ask for sinusoidal or spike load, return `profile` (kind sine or spike, base_tps,
+peak_tps, duration_seconds, period_seconds for sine, spike_seconds for spike) instead of stages.
+Do not return SLA values; they come from the requirements.
 target_tps means scenario iterations per second. Use only numbers supported by the requirements. HARD LIMITS (the plan is rejected if exceeded):
 - target_tps in every stage <= {max_tps}
 - sum of all stage duration_seconds <= {max_duration}
@@ -49,10 +51,11 @@ def test_designer_agent(state: dict, llm: LLM) -> dict:
                           max_duration=max_duration, max_workers=max_workers, feedback=feedback),
             TestPlanSchema,
         )
+        stages = plan.effective_stages()
         problems = []
-        if max(s.target_tps for s in plan.stages) > max_tps:
+        if max(s.target_tps for s in stages) > max_tps:
             problems.append(f"a stage exceeds {max_tps} TPS")
-        if sum(s.duration_seconds for s in plan.stages) > max_duration:
+        if sum(s.duration_seconds for s in stages) > max_duration:
             problems.append(f"total duration exceeds {max_duration}s")
         if plan.workers > max_workers:
             problems.append(f"workers exceed {max_workers}")
@@ -68,7 +71,7 @@ def test_designer_agent(state: dict, llm: LLM) -> dict:
         environment=Environment.STAGING,  # AI never picks the environment
         test_type=plan.test_type,
         target_id=req.service,
-        stages=plan.stages,
+        stages=stages,
         workers=plan.workers,
         **(
             {"steps": req.steps}

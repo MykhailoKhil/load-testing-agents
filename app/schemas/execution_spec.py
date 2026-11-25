@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.execution.profiles import MAX_STAGES
 from app.execution.templating import used_user_fields, used_vars
 from app.execution.templating import validate as validate_placeholders
 
@@ -27,6 +28,7 @@ class Environment(str, Enum):
 class WorkloadStage(BaseModel):
     duration_seconds: int = Field(gt=0)
     target_tps: int = Field(gt=0)
+    ramp: bool = False  # move linearly from the previous stage's TPS to this one over the duration
 
 
 class SLA(BaseModel):
@@ -117,7 +119,7 @@ class TestRunSpec(BaseModel):
     path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/{}|-]*$")  # no scheme/host: URL comes from the target registry
     request: RequestTemplate = Field(default_factory=RequestTemplate)
     steps: list[Step] = Field(default_factory=list, max_length=20)
-    stages: list[WorkloadStage] = Field(min_length=1)
+    stages: list[WorkloadStage] = Field(min_length=1, max_length=MAX_STAGES)
     workers: int = Field(gt=0)
     sla: SLA
     script_commit_sha: str

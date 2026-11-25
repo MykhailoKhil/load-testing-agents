@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def template_hash() -> str:
     """Hash of the code that sends the load (template + placeholder rendering). Approvals bind to it."""
     h = hashlib.sha256()
-    for f in (TEMPLATE, TEMPLATE.parent / "templating.py"):
+    for f in (TEMPLATE, TEMPLATE.parent / "templating.py", TEMPLATE.parent / "profiles.py"):
         h.update(f.read_bytes())
     return h.hexdigest()
 
