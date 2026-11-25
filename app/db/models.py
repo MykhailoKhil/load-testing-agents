@@ -25,6 +25,7 @@ class TestRun(Base):
     spec: Mapped[dict | None] = mapped_column(JSON)
     result: Mapped[dict | None] = mapped_column(JSON)
     report: Mapped[str | None] = mapped_column(Text)
+    review: Mapped[list | None] = mapped_column(JSON)  # advisory plan review, see app/analysis/review.py
     error: Mapped[str | None] = mapped_column(String(1000))
     # Fingerprint of the spec at plan approval; execution approval must still match it.
     plan_fingerprint: Mapped[str | None] = mapped_column(String(64))

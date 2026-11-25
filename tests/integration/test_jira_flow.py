@@ -237,3 +237,14 @@ def test_a_sine_profile_becomes_stages_and_must_respect_the_limits(c):
     hook(c, Sine(5000), key="PERF-3")  # above the requirements' expected TPS (1000): rejected after one retry
     run = c.get("/api/v1/test-runs/perf-PERF-3", headers=H).json()
     assert run["status"] == "failed" and "violates limits" in run["error"]
+
+
+def test_the_plan_review_is_stored_shown_on_the_run_and_posted_to_jira(c, monkeypatch):
+    from app.services import test_run_service as svc
+
+    comments = []
+    monkeypatch.setattr(svc, "notify_jira", lambda key, text: comments.append(text) or True)
+    hook(c, FakeLLM(GOOD))  # the fake plan jumps to 100 tps with no warm-up
+    run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
+    assert isinstance(run["review"], list) and all({"severity", "check", "message"} <= set(r) for r in run["review"])
+    assert "Review:" in comments[0]

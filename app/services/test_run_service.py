@@ -10,6 +10,7 @@ from app.config import settings
 from app.db.models import AuditLog, TestRun
 from app.execution.policy import TARGETS
 from app.monitoring.prometheus import PrometheusClient
+from app.analysis.review import review_plan, summarize
 from app.services.context import confluence_context
 from app.services.notify import notify_jira
 from app.services.report import build_report
@@ -41,6 +42,7 @@ def plan_run(run_id: str, jira_issue: str, issue_text: str, llm: LLM) -> None:
             plan = out["test_plan"]
             notes = context_notes + (out.get("openapi_notes") or [])
             run.spec, run.service, run.environment = plan, plan["service"], plan["environment"]
+            run.review = review_plan(TestRunSpec.model_validate(plan))
             run.status, action = "pending_plan_approval", "plan-ready"
         except Exception as e:  # the failure is data for the human, not a crash
             run.status, run.error, action = "failed", f"{type(e).__name__}: {e}"[:1000], "plan-failed"
@@ -52,7 +54,7 @@ def plan_run(run_id: str, jira_issue: str, issue_text: str, llm: LLM) -> None:
                     f"{s['method']} {s['path']}, peak {max(x['target_tps'] for x in s['stages'])} tps, "
                     f"{sum(x['duration_seconds'] for x in s['stages'])}s. Run id: {run_id}. "
                     f"Approve via POST /api/v1/test-runs/{run_id}/approve-plan."
-                    + (f" Notes: {'; '.join(notes)}." if notes else ""))
+                    + (f" Notes: {'; '.join(notes)}." if notes else "") + " " + summarize(run.review))
         else:
             _notify(db, run_id, jira_issue, f"Test planning failed for {run_id}: {run.error}")
         db.commit()

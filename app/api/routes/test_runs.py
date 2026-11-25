@@ -66,7 +66,7 @@ def _view(run: TestRun) -> dict:
     return {
         "id": run.id, "status": run.status, "service": run.service,
         "environment": run.environment, "jira_issue": run.jira_issue,
-        "approved_by": run.approved_by, "spec": run.spec, "error": run.error, "result": run.result,
+        "approved_by": run.approved_by, "spec": run.spec, "review": run.review, "error": run.error, "result": run.result,
     }
 
 
