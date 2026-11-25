@@ -1,8 +1,45 @@
 # Implementation Tasks
 
-First success criterion: one Jira task goes through the full cycle to an automatically created performance report, with no hand-written test scenario.
+First success criterion (met locally and on a real Jira Cloud site): one Jira task goes through the full cycle to an automatically created performance report, with no hand-written test scenario.
 
-Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
+
+## What is left (prioritized) - updated 2026-11-25
+
+Everything below runs locally and is covered by tests (262) and CI. What follows is what stands between this and use by other people on a real system.
+
+### Must do first
+- [ ] **Detailed HOWTO with step-by-step deployment and usage** (`docs/HOWTO.md`, linked from the README). It must be written from what was actually run, in this order, each step with the command, the expected output and what to do if it differs:
+  1. What it is and what it needs: Python, Docker, Postgres, an LLM (OpenAI-compatible gateway or Anthropic), optional Prometheus, Jira.
+  2. Local quick start in 10 minutes (the demo: `./scripts/demo.sh`, `./scripts/demo.sh scenario`) so a newcomer sees it work before configuring anything.
+  3. Configure for a real service, one by one: `.env` (secrets, never committed), the targets file, test users CSV, OpenAPI document, auth for the target, sandbox flag, limits. With a worked example for one real API.
+  4. People and keys: personal API keys, roles, two-person rule (`python -m app.auth new-key`).
+  5. Jira setup: API token, the `performance-test` label, polling (laptop) versus webhook (public URL or tunnel), what the comments look like.
+  6. Deploy with Docker Compose on a server: Postgres, volumes, secrets, `GIT_SHA`, migrations on start, reverse proxy with TLS and rate limits, backups, upgrading, rollback.
+  7. Using it end to end: write the Jira issue (what to put in it so planning works, examples of good and bad issues), read the plan and the review, approve, start, watch, cancel, read the report, set a baseline, compare runs.
+  8. Operating it: the CLI and API endpoints, `/metrics` and alerts to set, queue health, artifacts and retention, cleaning old runs.
+  9. Troubleshooting table (symptom, cause, fix) built from the failures met so far, and a security checklist from `SECURITY.md`.
+- [ ] Pin dependencies (lock file) and scan them (`pip-audit` or Dependabot) in CI.
+- [ ] Put it behind HTTPS with rate limiting and failed-login throttling (document an nginx/Caddy setup and test it).
+- [ ] First run on a **real staging service** (real auth, real data shape, real limits) and write down what was wrong, then calibrate the thresholds that are guesses today (throttling, saturation, regression, plan review, breakpoint windows).
+
+### Should do next
+- [ ] Kubernetes runner: Job per run, Locust master/workers on the cluster, namespace isolation (quota, limits, network policy), image digest in `metadata.json`, artifacts to S3/Spaces, cross-process stop. (Deferred until a deploy is wanted; Terraform with it.)
+- [ ] Jira: a real webhook (needs a public URL), issue status transitions, update one comment in place instead of adding new ones, Confluence check on a site that has it, publishing the report to Confluence.
+- [ ] Real evaluation set: 30-50 cases from real Jira issues, RCA accuracy, run it in CI against a model with a pass-rate gate.
+- [ ] RCA that queries metrics itself (whitelisted tools), database and connection-pool metrics, a separate findings table and the remaining tables (`services`, `agent_runs`, `test_artifacts`...).
+- [ ] CI: lint, type check, container build and scan, publish the image.
+- [ ] Reliability: retry of failed runs, auto-abort on live error-rate or resource thresholds, leases for several workers, alert rules and a dashboard for the platform's own metrics.
+- [ ] Auth: SSO, key expiry and rotation, per-service permissions, an audit entry for every agent step, rate limiting in the app.
+- [ ] Load shapes and scenarios: OAuth refresh, 2FA, request signing, branching and weighted scenarios, YAML OpenAPI, data files for more than accounts, multi-machine workers.
+- [ ] Production-test policy with its own explicit approval (today `prod` is refused).
+
+### Housekeeping
+- [ ] Delete the test issue KAN-4 and the older, badly formatted AIPTS comments on it (they are only test output).
+- [ ] The Atlassian API token `aipts-local` expires on 2027-02-23: rotate it; decide where long-lived secrets will live (a vault) instead of `.env`.
+- [ ] Retention: how long to keep artifacts and runs, and a clean-up command.
+- [ ] Backups and restore test for the database.
+- [ ] Repo hygiene: `CONTRIBUTING`, a Makefile (`make test`, `make demo`), pre-commit, a lock file.
+- [ ] Later: Performance Knowledge Base (past findings feed the analyst), separate execution cluster.
 
 ## Phase 1 - Foundation (week 1)
 - [x] Monorepo skeleton, `pyproject.toml`, Dockerfile, `docker-compose.yaml` (lock file + Makefile still open)
@@ -15,12 +52,12 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - **Done when:** Control Plane runs locally and policy rejects out-of-limit specs (unit tests).
 
 ## Phase 2 - AI agents (week 2)
-- [x] OpenAI client with structured output + Pydantic validation (`app/ai/client.py`; real API call untested)
-- [x] Jira webhook endpoint (HMAC signature, one run per issue, label filter); REST client for posting comments still open
+- [x] OpenAI client with structured output + Pydantic validation (`app/ai/client.py`; verified through OmniRoute, Anthropic provider untested)
+- [x] Jira webhook endpoint (HMAC signature, one run per issue, label filter), Jira REST client, poller (see the Jira section)
 - [x] Requirements Agent (reports missing info)
 - [x] Test Designer Agent (Test Plan)
 - [x] LangGraph graph + `PerformanceState` (Requirements -> Designer); PostgreSQL checkpointer + `interrupt()` still open
-- [ ] Post plan link + approval status to Jira
+- [x] Post the plan and what to approve to Jira (comment with the CLI commands)
 - **Done when:** Jira task -> AI Test Plan -> approval, workflow survives a service restart.
 
 ## Phase 3 - Execution (week 3)
@@ -47,7 +84,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] Breaking-point detection from the per-second history (first sustained p95 or error breach, best sustained rps)
 - [x] Infrastructure time series + correlation with the latency breach (what moved, by how much, r vs p95)
 - [~] Analyst Agent: LLM explains code-computed findings (no tool calling, no invented findings); RCA with metric tools still open
-- [x] Report: Markdown report built by code + `/report` endpoint + artifacts file + Jira comments for plan-ready, report and failures (REST client tested with a mock, never against a real Jira); Confluence page and Slack still open
+- [x] Report: Markdown report built by code + `/report` endpoint + artifacts file + Jira comments (Atlassian Document Format) for plan-ready, report and failures, checked on a real Jira Cloud site; Confluence page and Slack still open
 - [~] Findings stored inside `result.findings` (separate table still open)
 - **Done when:** the full Jira -> report cycle works on staging.
 
