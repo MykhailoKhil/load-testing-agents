@@ -1,0 +1,19 @@
+# Local demo on top of docker-compose.yaml. No real secrets: demo values only.
+#   DUMMY_HOST=0.0.0.0 python scripts/dummy_target.py &
+#   API_KEY=k JIRA_WEBHOOK_SECRET=s docker compose -f docker-compose.yaml -f docker-compose.demo.yaml up --build
+services:
+  api:
+    volumes:
+      - ./scripts:/srv/scripts:ro
+    environment:
+      FAKE_LLM: "1"
+      FAKE_SCENARIO: ${FAKE_SCENARIO:-}
+      TARGET_ORDERS_API_URL: http://host.docker.internal:9000
+      TARGET_ORDERS_API_MAX_TPS: "20"
+      TARGET_ORDERS_API_MAX_DURATION_SECONDS: "90"
+      TARGET_ORDERS_API_OPENAPI_URL: /srv/scripts/demo_openapi.json
+      TARGET_ORDERS_API_AUTH_TYPE: ${DEMO_AUTH_TYPE:-bearer}
+      TARGET_ORDERS_API_AUTH_ENV: DEMO_ORDERS_TOKEN
+      DEMO_ORDERS_TOKEN: demo-token
+      TARGET_ORDERS_API_SANDBOX: ${DEMO_SANDBOX:-}
+      TARGET_ORDERS_API_USERS_FILE: ${DEMO_USERS_FILE:-}

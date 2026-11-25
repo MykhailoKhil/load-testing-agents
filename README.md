@@ -155,4 +155,12 @@ LLM provider (`LLM_PROVIDER`):
 
 Prometheus locally: `brew install prometheus`; `./scripts/demo.sh` then starts it (port 9090) with `infrastructure/prometheus/prometheus.yml`, scraping fake pod metrics served by `scripts/dummy_target.py` (port 9100). Ports 8000, 9000, 9090, 9100 must be free. Real clusters: set `PROMETHEUS_URL` and `TARGET_<NAME>_NAMESPACE` / `_POD_REGEX`.
 
+Docker (API + PostgreSQL), verified end to end on Postgres 16:
+```
+DUMMY_HOST=0.0.0.0 python scripts/dummy_target.py &      # demo target, reachable from the container
+API_KEY=k JIRA_WEBHOOK_SECRET=s docker compose -f docker-compose.yaml -f docker-compose.demo.yaml up --build
+JIRA_WEBHOOK_SECRET=s python scripts/fake_jira.py PG-1   # then approve-plan, approve-execution, start as in demo.sh
+```
+`docker-compose.demo.yaml` uses demo values only. Scenario mode: prefix with `FAKE_SCENARIO=1 DEMO_AUTH_TYPE=none DEMO_SANDBOX=1 DEMO_USERS_FILE=/srv/scripts/demo_users.csv`. For real use put settings (OPENAI_API_KEY, TARGET_*...) in a git-ignored `.env`; compose loads it. Postgres data lives in the `dbdata` volume; artifacts in `./artifacts`.
+
 `.env` is not loaded by the app; export it first: `set -a; . ./.env; set +a`.

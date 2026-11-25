@@ -9,14 +9,14 @@ from pathlib import Path
 from app.execution.policy import TARGETS, resolve_auth, resolve_users
 from app.schemas.execution_spec import TestRunSpec
 
-TEMPLATE = Path(__file__).resolve().parents[2] / "tests" / "locust" / "templates" / "api_test.py"
-ROOT = TEMPLATE.parents[3]
+TEMPLATE = Path(__file__).resolve().parent / "locust_template.py"  # inside the app package, so the Docker image has it
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def template_hash() -> str:
     """Hash of the code that sends the load (template + placeholder rendering). Approvals bind to it."""
     h = hashlib.sha256()
-    for f in (TEMPLATE, TEMPLATE.parents[3] / "app" / "execution" / "templating.py"):
+    for f in (TEMPLATE, TEMPLATE.parent / "templating.py"):
         h.update(f.read_bytes())
     return h.hexdigest()
 

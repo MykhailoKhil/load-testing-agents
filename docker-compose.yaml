@@ -5,16 +5,29 @@ services:
       POSTGRES_USER: aipts
       POSTGRES_PASSWORD: aipts
       POSTGRES_DB: aipts
+    volumes:
+      - dbdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aipts"]
       interval: 3s
       retries: 10
   api:
     build: .
+    # Anything else (OPENAI_API_KEY, TARGET_*, JIRA_*...) goes in a git-ignored .env next to this file.
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://aipts:aipts@db:5432/aipts
       API_KEY: ${API_KEY:?set API_KEY}
+      JIRA_WEBHOOK_SECRET: ${JIRA_WEBHOOK_SECRET:-}
+    volumes:
+      - ./artifacts:/srv/artifacts
     ports: ["8000:8000"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
+volumes:
+  dbdata:

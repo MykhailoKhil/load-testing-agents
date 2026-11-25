@@ -11,6 +11,8 @@ dependencies = [
     "langgraph",
     "openai",
     "anthropic",
+    "httpx",
+    "locust",
 ]
 
 [project.optional-dependencies]
@@ -19,7 +21,6 @@ dev = ["pytest", "httpx"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-norecursedirs = ["locust"]  # Locust templates are not tests (gevent patching)
 
 [tool.setuptools.packages.find]
 include = ["app*"]

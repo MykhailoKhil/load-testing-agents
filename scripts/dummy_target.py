@@ -5,6 +5,7 @@ namespace="staging" pod="orders-api-1", and grow with the requests served, so a 
 shows up in them. Usage: python scripts/dummy_target.py
 """
 import csv
+import os
 import json
 import threading
 import uuid
@@ -13,6 +14,8 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+# 127.0.0.1 by default; DUMMY_HOST=0.0.0.0 lets a Docker container reach it (host.docker.internal)
+HOST = os.getenv("DUMMY_HOST", "127.0.0.1")
 lock = threading.Lock()
 state = {"requests": 0}
 START = time.time()
@@ -133,5 +136,5 @@ class Metrics(BaseHTTPRequestHandler):
         pass
 
 
-threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", 9100), Metrics).serve_forever, daemon=True).start()
-ThreadingHTTPServer(("127.0.0.1", 9000), Api).serve_forever()
+threading.Thread(target=ThreadingHTTPServer((HOST, 9100), Metrics).serve_forever, daemon=True).start()
+ThreadingHTTPServer((HOST, 9000), Api).serve_forever()
