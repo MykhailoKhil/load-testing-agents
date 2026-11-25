@@ -357,3 +357,14 @@ def test_start_is_refused_when_the_users_file_is_missing(c, monkeypatch):
         c.post(f"/api/v1/test-runs/u1/{step}", json=WHO, headers=H)
     r = c.post("/api/v1/test-runs/u1/start", json=WHO, headers=H)
     assert r.status_code == 422 and "users file" in r.json()["detail"]
+
+
+def test_report_warns_when_the_generator_was_saturated(c):
+    def sat(spec, url, out):
+        r = result(100.0)(spec, url, out)
+        r["generator"] = {"cpu_avg": 99.0, "cpu_max": 100.0, "samples": 10}
+        return r
+
+    _finish(c, "sat", sat)
+    text = c.get("/api/v1/test-runs/sat/report", headers=H).text
+    assert "WARNING: the load generator was saturated" in text and "Load generator CPU: avg 99.0%" in text

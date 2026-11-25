@@ -39,7 +39,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] Baseline storage, `/set-baseline` and `/baselines/{service}`
 - [x] Regression detection in plain Python (only runs with the same workload are compared; app version/config/data checks still open)
 - [x] SLA validation in plain Python
-- [ ] Load-generator saturation checks (CPU, network, dropped iterations, actual vs target TPS)
+- [~] Load-generator saturation: CPU sampling, slow-iteration check, report warning (network and dropped-iteration counts still open)
 - **Done when:** a run produces a metrics summary and regression verdict vs baseline.
 
 ## Phase 5 - AI analysis (week 5)

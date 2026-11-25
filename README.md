@@ -152,6 +152,10 @@ Not supported yet: OAuth redirects, 2FA, token refresh mid-test, request signing
 
 The same TPS, duration, worker and request-rate limits apply to the expanded stages. One virtual user is about one iteration per second, so a single Locust process is limited; very large peaks (the 50k TPS idea) need distributed workers, which do not exist yet.
 
+## Is the generator the bottleneck?
+
+Locust runs as one process here, so during every run the platform samples its CPU once a second (`result.generator`, percent of one core). An average of 85% or more raises a high finding ("Load generator saturated"), puts a warning at the top of the report, and means the numbers are a lower bound for what the target can do. A second finding, "Virtual users cannot keep the planned rate", fires when one scenario iteration takes longer than the 1000 ms a virtual user is paced at (login excluded), because then the planned TPS was never applied. Not measured: the generator's network, or a saturated machine that is also running other things.
+
 ## Background jobs
 
 Planning (Jira issue -> plan) and test runs are rows in a `jobs` table, not in-memory background tasks, so they survive a restart. `WORKER_MODE` chooses who runs them: `thread` (default, a worker thread inside the API), `external` (run `python -m app.worker` separately), `inline` (tests). After a restart: a planning job that was running is queued again (up to `JOB_MAX_ATTEMPTS`); a load test that was running is **not** repeated, its run is marked failed and needs a new approval. This assumes one worker process (see the shortcut note in `app/services/jobs.py`). A Redis/Celery queue was not needed; the table is enough until several workers are required.

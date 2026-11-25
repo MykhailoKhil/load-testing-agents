@@ -53,3 +53,27 @@ def test_scenario_findings_step_always_fails_and_reused_accounts():
     t = titles(r)
     assert "Step always fails: login" in t and "Test accounts reused" in t
     assert "Step always fails: pay" not in t
+
+
+def test_saturated_generator_is_flagged_and_a_busy_but_fine_one_is_not():
+    t = titles(res(generator={"cpu_avg": 97.0, "cpu_max": 100.0, "samples": 30}))
+    assert "Load generator saturated" in t
+    assert "Load generator saturated" not in titles(res(generator={"cpu_avg": 40.0, "cpu_max": 70.0, "samples": 30}))
+    f = [x for x in analyze(SPEC, res(generator={"cpu_avg": 97.0, "cpu_max": 100.0, "samples": 3})) if "saturated" in x["title"]][0]
+    assert f["severity"] == "high" and "lower bound" in f["next_steps"][0]
+
+
+def test_slow_iterations_are_flagged_because_virtual_users_cannot_keep_the_rate():
+    from app.schemas.execution_spec import Step
+
+    sc = SPEC.model_copy(update={"method": None, "path": None, "steps": [
+        Step(name="login", method="POST", path="/l", once=True), Step(name="a", method="GET", path="/a"),
+        Step(name="b", method="GET", path="/b")]})
+    def mk(**avg):
+        return {n: {"requests": 10, "failures": 0, "avg_ms": a, "p95_ms": a, "p99_ms": a} for n, a in avg.items()}
+
+    fast = mk(login=900, a=200, b=300)  # 500 ms per iteration: fine, login runs once per user
+    slow = mk(login=10, a=700, b=600)   # 1300 ms: too slow
+    assert "Virtual users cannot keep the planned rate" not in [f["title"] for f in analyze(sc, res(steps=fast))]
+    f = [x for x in analyze(sc, res(steps=slow)) if x["title"].startswith("Virtual users")][0]
+    assert "1300" in f["evidence"][0]

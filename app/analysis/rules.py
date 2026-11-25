@@ -5,6 +5,8 @@ Every finding is a hypothesis with evidence, never a confirmed root cause.
 from app.execution.locust import DEFAULT_MAX_ERROR_RATE
 from app.schemas.execution_spec import TestRunSpec
 
+GENERATOR_CPU_HIGH = 85  # % of one core, average over the run
+ITERATION_LIMIT_MS = 1000  # one virtual user is paced at one scenario iteration per second
 THROTTLING_HIGH = 0.25  # shortcut: fixed threshold, tune with real data
 RPS_SHORTFALL = 0.80
 
@@ -64,6 +66,21 @@ def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
             "Either the target is saturated or the load generator is the limit",
             ["Check load-generator CPU and network", "Check target saturation metrics"])
 
+    gen = result.get("generator")
+    if gen and gen["cpu_avg"] >= GENERATOR_CPU_HIGH:
+        add("high", "Load generator saturated",
+            [f"Locust used {gen['cpu_avg']:.0f}% of a core on average (max {gen['cpu_max']:.0f}%)"],
+            "The generator, not the target, may be the limit: measured throughput and latency can understate what the target can do",
+            ["Treat these numbers as a lower bound", "Lower the TPS, or use more generator processes or machines"])
+    per_step = result.get("steps") or {}
+    names = [s.name for s in spec.effective_steps() if not s.once]
+    if names and all(n in per_step and "avg_ms" in per_step[n] for n in names):
+        iteration_ms = sum(per_step[n]["avg_ms"] for n in names)
+        if iteration_ms > ITERATION_LIMIT_MS:
+            add("medium", "Virtual users cannot keep the planned rate",
+                [f"one scenario iteration takes about {iteration_ms:.0f} ms, but each virtual user is paced at one iteration per {ITERATION_LIMIT_MS} ms"],
+                "The achieved rate is capped by response time, so the planned TPS was not applied to the target",
+                ["Lower the planned TPS expectation or add virtual users per TPS"])
     pool = result.get("user_pool")
     if pool and pool["rows"] < pool["peak_virtual_users"]:
         add("info", "Test accounts reused",

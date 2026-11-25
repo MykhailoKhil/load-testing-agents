@@ -4,13 +4,26 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
+
+import psutil
 
 from app.execution.policy import TARGETS, resolve_auth, resolve_users
 from app.schemas.execution_spec import TestRunSpec
 
 TEMPLATE = Path(__file__).resolve().parent / "locust_template.py"  # inside the app package, so the Docker image has it
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _sample_cpu(pid: int, out: list[float]) -> None:
+    """Once a second, the CPU use of the Locust process, until it exits. Never raises."""
+    try:
+        p = psutil.Process(pid)
+        while p.is_running() and p.status() != psutil.STATUS_ZOMBIE:
+            out.append(p.cpu_percent(interval=1.0))
+    except psutil.Error:
+        pass  # the process ended between two samples
 
 
 def template_hash() -> str:
@@ -45,6 +58,7 @@ def parse_step_stats(stats_csv: Path) -> dict:
         for r in csv.DictReader(f):
             if r["Name"] != "Aggregated":
                 out[r["Name"]] = {"requests": int(r["Request Count"]), "failures": int(r["Failure Count"]),
+                                  "avg_ms": float(r["Average Response Time"]),
                                   "p95_ms": float(r["95%"]), "p99_ms": float(r["99%"])}
     return out
 
@@ -95,6 +109,9 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
         env["AUTH_HEADER_NAME"], env["AUTH_HEADER_VALUE"] = auth
     proc = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     PROCS[spec.run_id] = proc
+    cpu: list[float] = []
+    sampler = threading.Thread(target=_sample_cpu, args=(proc.pid, cpu), daemon=True)
+    sampler.start()
     try:
         stdout, stderr = proc.communicate(timeout=duration + 60)
     except subprocess.TimeoutExpired:
@@ -103,12 +120,15 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
         raise
     finally:
         PROCS.pop(spec.run_id, None)
+        sampler.join(timeout=3)
     (out_dir / "locust.log").write_text(stdout + stderr)
     stats = Path(f"{prefix}_stats.csv")
     if not stats.exists():
         raise RuntimeError(f"locust produced no stats (exit {proc.returncode}): {stderr[-300:]}")
     result = parse_stats(stats)
     result["steps"] = parse_step_stats(stats)
+    if cpu:  # percent of ONE core: Locust here is a single process, so ~100 means the generator itself is the limit
+        result["generator"] = {"cpu_avg": round(sum(cpu) / len(cpu), 1), "cpu_max": round(max(cpu), 1), "samples": len(cpu)}
     if users:
         result["user_pool"] = {"rows": users[1], "peak_virtual_users": max(s.target_tps for s in spec.stages)}
     result["sla"] = check_sla(spec, result)

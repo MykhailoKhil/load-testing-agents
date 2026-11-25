@@ -12,6 +12,8 @@ def build_report(run_id: str, spec: TestRunSpec, result: dict, findings: list[di
         "endpoint: " + (f"`{spec.method} {spec.path}`" if not spec.steps else "scenario " + " -> ".join(s.name for s in steps)),
         f"Workload: {plan}",
         "",
+        *(["> WARNING: the load generator was saturated; numbers below may understate the target.", ""]
+          if any(f["title"] == "Load generator saturated" for f in findings) else []),
         "## Results",
         "| Metric | Value | Limit | OK |", "|---|---|---|---|",
         f"| p95 | {result['p95_ms']:g} ms | {spec.sla.p95_ms} ms | {result['sla']['checks'].get('p95')} |",
@@ -21,6 +23,9 @@ def build_report(run_id: str, spec: TestRunSpec, result: dict, findings: list[di
         f"| throughput | {result['rps']:.1f} rps | | |",
         f"| requests / failures | {result['requests']} / {result['failures']} | | |",
     ]
+    if result.get("generator"):
+        g = result["generator"]
+        lines += ["", f"Load generator CPU: avg {g['cpu_avg']}% / max {g['cpu_max']}% of one core ({g['samples']} samples)"]
     if len(result.get("steps") or {}) > 1:
         lines += ["", "## Steps", "| Step | Requests | Failures | p95 ms | p99 ms |", "|---|---|---|---|---|"]
         lines += [f"| {n} | {s['requests']} | {s['failures']} | {s['p95_ms']:g} | {s['p99_ms']:g} |"

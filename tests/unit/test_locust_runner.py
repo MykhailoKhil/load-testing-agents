@@ -83,3 +83,9 @@ def test_stop_terminates_a_running_test_quickly(server, tmp_path):
     assert not t.is_alive() and time.time() - t0 < 40  # far less than the 60s stage
     assert "stopme" not in PROCS
     assert stop("stopme") is False
+
+
+def test_generator_cpu_is_sampled_during_a_real_run(server, tmp_path):
+    r = run_locust(spec(stages=[{"duration_seconds": 5, "target_tps": 5}]), server, tmp_path)
+    g = r["generator"]
+    assert g["samples"] >= 2 and 0 <= g["cpu_avg"] <= g["cpu_max"] and "avg_ms" in r["steps"]["POST /api/orders"]
