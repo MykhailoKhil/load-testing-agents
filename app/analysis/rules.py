@@ -72,6 +72,11 @@ def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
             [f"Locust used {gen['cpu_avg']:.0f}% of a core on average (max {gen['cpu_max']:.0f}%)"],
             "The generator, not the target, may be the limit: measured throughput and latency can understate what the target can do",
             ["Treat these numbers as a lower bound", "Lower the TPS, or use more generator processes or machines"])
+    if gen and gen.get("processes_wanted", 1) > gen.get("processes", 1):
+        add("medium", "Not enough generator processes on this machine",
+            [f"the peak load needs about {gen['processes_wanted']} Locust processes, {gen['processes']} could be used (cores or plan.workers)"],
+            "One process cannot drive the planned peak, so the peak was probably not reached",
+            ["Run on a machine with more cores", "Use distributed workers (Kubernetes), not available yet"])
     per_step = result.get("steps") or {}
     names = [s.name for s in spec.effective_steps() if not s.once]
     if names and all(n in per_step and "avg_ms" in per_step[n] for n in names):

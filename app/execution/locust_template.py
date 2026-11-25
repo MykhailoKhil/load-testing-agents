@@ -18,7 +18,8 @@ USERS = []
 if os.getenv("USERS_FILE"):
     with open(os.environ["USERS_FILE"], newline="") as f:
         USERS = list(csv.DictReader(f))
-_next_user = itertools.count()
+WORKER_COUNT = int(os.getenv("WORKER_COUNT", "1"))
+_next_user = None  # set on first use: worker k of n takes rows k, k+n, k+2n ... so workers never share an account
 # One virtual user runs one scenario iteration per second, so users == target TPS (iterations/s).
 # shortcut: single process caps out well below 5000 requests/s; use distributed workers for big runs.
 USER_RPS = 1
@@ -28,6 +29,10 @@ class ApiUser(FastHttpUser):
     wait_time = constant_throughput(USER_RPS)
 
     def on_start(self):
+        global _next_user
+        if _next_user is None:
+            index = max(0, getattr(self.environment.runner, "worker_index", 0) or 0)
+            _next_user = itertools.count(index, WORKER_COUNT)
         self.user = USERS[next(_next_user) % len(USERS)] if USERS else {}
         self.vars, self.done_once = {}, set()
 

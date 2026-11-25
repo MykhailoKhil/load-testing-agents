@@ -1,7 +1,9 @@
 import csv
 import hashlib
 import json
+import math
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -76,30 +78,53 @@ def check_sla(spec: TestRunSpec, result: dict) -> dict:
 
 # shortcut: in-process registry, so cancel only reaches runs started by this server process.
 # Kubernetes Jobs make stop a delete-job call instead.
-PROCS: dict[str, subprocess.Popen] = {}
+PROCS: dict[str, list[subprocess.Popen]] = {}
+USERS_PER_PROCESS = 500  # rough size of what one Locust process (one core) drives comfortably
 
 
 def stop(run_id: str) -> bool:
-    """Terminate a running test. True if a live process was signalled."""
-    proc = PROCS.get(run_id)
-    if proc is not None and proc.poll() is None:
-        proc.terminate()
-        return True
-    return False
+    """Terminate a running test (master and workers). True if a live process was signalled."""
+    live = [p for p in PROCS.get(run_id, []) if p.poll() is None]
+    for p in live:
+        p.terminate()
+    return bool(live)
+
+
+def processes_needed(spec: TestRunSpec) -> tuple[int, int]:
+    """(wanted, used): Locust processes the peak load needs, and what this machine/plan allows."""
+    peak = max(s.target_tps for s in spec.stages)  # one virtual user is about one TPS
+    wanted = max(1, math.ceil(peak / USERS_PER_PROCESS))
+    return wanted, max(1, min(wanted, spec.workers, os.cpu_count() or 1))
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
-    """Run the approved spec against base_url (from the server-side target registry, never the spec)."""
+    """Run the approved spec against base_url (from the server-side target registry, never the spec).
+
+    One process for small loads; for bigger ones a Locust master plus worker processes on this machine
+    (one per core at most), so a laptop can drive more than a single core allows.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     duration = sum(s.duration_seconds for s in spec.stages)
     prefix = out_dir / "locust"
+    wanted, n = processes_needed(spec)
+    base = [sys.executable, "-m", "locust", "-f", str(TEMPLATE)]
+    common = ["--host", base_url, "--csv", str(prefix), "--html", str(out_dir / "report.html"), "--only-summary"]
+    port = _free_port() if n > 1 else 0
     # Fixed argv, no shell, only the spec JSON passes through env.
-    cmd = [sys.executable, "-m", "locust", "-f", str(TEMPLATE), "--headless", "--host", base_url,
-           "--csv", str(prefix), "--html", str(out_dir / "report.html"), "--only-summary"]
-    # shortcut: local subprocess; Kubernetes Job + Locust master/workers replaces this.
+    master_cmd = base + ["--headless", *common] if n == 1 else base + [
+        "--master", "--headless", "--expect-workers", str(n), "--master-bind-host", "127.0.0.1",
+        "--master-bind-port", str(port), *common]
+    worker_cmd = base + ["--worker", "--master-host", "127.0.0.1", "--master-port", str(port)]
+    # shortcut: local subprocesses; Kubernetes Job + Locust master/workers replaces this.
     # The template always sees a list of steps, even for a single endpoint.
     payload = {**spec.model_dump(mode="json"), "steps": [s.model_dump(mode="json") for s in spec.effective_steps()]}
-    env = {**os.environ, "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT)}
+    env = {**os.environ, "SPEC_JSON": json.dumps(payload), "PYTHONPATH": str(ROOT), "WORKER_COUNT": str(n)}
     target = TARGETS.get(spec.target_id)
     users = resolve_users(target, spec) if target else None
     if users:
@@ -107,28 +132,47 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
     auth = resolve_auth(target) if target else None
     if auth:  # only the subprocess environment ever sees the secret
         env["AUTH_HEADER_NAME"], env["AUTH_HEADER_VALUE"] = auth
-    proc = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    PROCS[spec.run_id] = proc
-    cpu: list[float] = []
-    sampler = threading.Thread(target=_sample_cpu, args=(proc.pid, cpu), daemon=True)
-    sampler.start()
+    master = subprocess.Popen(master_cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    procs = [master]
+    log_files = []
+    if n > 1:  # --expect-workers n means n worker processes, the master only coordinates
+        for i in range(n):
+            f = open(out_dir / f"worker-{i}.log", "wb")
+            log_files.append(f)
+            procs.append(subprocess.Popen(worker_cmd, env=env, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT))
+    PROCS[spec.run_id] = procs
+    cpus: list[list[float]] = [[] for _ in procs]
+    samplers = [threading.Thread(target=_sample_cpu, args=(p.pid, c), daemon=True) for p, c in zip(procs, cpus)]
+    for t in samplers:
+        t.start()
     try:
-        stdout, stderr = proc.communicate(timeout=duration + 60)
+        stdout, stderr = master.communicate(timeout=duration + 60 + (30 if n > 1 else 0))
     except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
+        master.kill()
+        master.communicate()
         raise
     finally:
+        for p in procs[1:]:  # workers quit by themselves when the master finishes; make sure
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
         PROCS.pop(spec.run_id, None)
-        sampler.join(timeout=3)
+        for t in samplers:
+            t.join(timeout=3)
+        for f in log_files:
+            f.close()
     (out_dir / "locust.log").write_text(stdout + stderr)
     stats = Path(f"{prefix}_stats.csv")
     if not stats.exists():
-        raise RuntimeError(f"locust produced no stats (exit {proc.returncode}): {stderr[-300:]}")
+        raise RuntimeError(f"locust produced no stats (exit {master.returncode}): {stderr[-300:]}")
     result = parse_stats(stats)
     result["steps"] = parse_step_stats(stats)
-    if cpu:  # percent of ONE core: Locust here is a single process, so ~100 means the generator itself is the limit
-        result["generator"] = {"cpu_avg": round(sum(cpu) / len(cpu), 1), "cpu_max": round(max(cpu), 1), "samples": len(cpu)}
+    busy = [c for c in cpus if c]
+    if busy:  # percent of ONE core, per process: the worst process decides whether the generator is the limit
+        result["generator"] = {"cpu_avg": round(max(sum(c) / len(c) for c in busy), 1),
+                               "cpu_max": round(max(max(c) for c in busy), 1),
+                               "samples": max(len(c) for c in busy), "processes": n, "processes_wanted": wanted}
     if users:
         result["user_pool"] = {"rows": users[1], "peak_virtual_users": max(s.target_tps for s in spec.stages)}
     result["sla"] = check_sla(spec, result)

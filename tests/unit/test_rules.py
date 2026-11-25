@@ -77,3 +77,10 @@ def test_slow_iterations_are_flagged_because_virtual_users_cannot_keep_the_rate(
     assert "Virtual users cannot keep the planned rate" not in [f["title"] for f in analyze(sc, res(steps=fast))]
     f = [x for x in analyze(sc, res(steps=slow)) if x["title"].startswith("Virtual users")][0]
     assert "1300" in f["evidence"][0]
+
+
+def test_too_few_local_processes_for_the_peak_is_flagged():
+    f = titles(res(generator={"cpu_avg": 20.0, "cpu_max": 30.0, "samples": 9, "processes": 2, "processes_wanted": 6}))
+    assert "Not enough generator processes on this machine" in f
+    assert "Not enough generator processes on this machine" not in titles(
+        res(generator={"cpu_avg": 20.0, "cpu_max": 30.0, "samples": 9, "processes": 6, "processes_wanted": 6}))

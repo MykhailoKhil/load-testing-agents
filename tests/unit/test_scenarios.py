@@ -196,3 +196,46 @@ def test_failed_login_stops_the_iteration_and_is_visible(shop, tmp_path, monkeyp
     assert r["steps"]["login"]["failures"] == r["steps"]["login"]["requests"] > 0
     assert "add" not in r["steps"]  # dependent steps never ran
     assert r["sla"]["passed"] is False
+
+
+def test_distributed_run_splits_users_between_workers_without_sharing_accounts(shop, tmp_path, monkeypatch):
+    users_target(monkeypatch, tmp_path, [(f"u{i}@x", "ok") for i in range(4)])
+    monkeypatch.setattr(lm, "USERS_PER_PROCESS", 2)  # 4 virtual users -> 2 worker processes
+    monkeypatch.setattr(lm.os, "cpu_count", lambda: 8)
+    sp = spec(FLOW, stages=[{"duration_seconds": 6, "target_tps": 4}], workers=4)
+    r = lm.run_locust(sp, shop, tmp_path)
+    assert r["generator"]["processes"] == 2 and r["generator"]["processes_wanted"] == 2
+    assert r["failures"] == 0 and r["steps"]["add"]["requests"] > 4
+    assert set(Shop.logins) == {f"u{i}@x" for i in range(4)}  # four different accounts, none used by two workers
+    assert len(Shop.logins) == 4  # and each logged in exactly once
+
+
+def test_stop_ends_master_and_every_worker(shop, tmp_path, monkeypatch):
+    import time
+
+    users_target(monkeypatch, tmp_path, [(f"u{i}@x", "ok") for i in range(4)])
+    monkeypatch.setattr(lm, "USERS_PER_PROCESS", 2)
+    monkeypatch.setattr(lm.os, "cpu_count", lambda: 8)
+    sp = spec(FLOW, run_id="dist-stop", stages=[{"duration_seconds": 60, "target_tps": 4}], workers=4)
+    done = {}
+
+    def go():
+        try:
+            lm.run_locust(sp, shop, tmp_path)
+        except Exception as e:
+            done["e"] = e
+        done["finished"] = True
+
+    t = threading.Thread(target=go)
+    t0 = time.time()
+    t.start()
+    for _ in range(100):
+        if len(lm.PROCS.get("dist-stop", [])) == 3:  # master + 2 workers
+            break
+        time.sleep(0.1)
+    procs = list(lm.PROCS["dist-stop"])
+    time.sleep(4)
+    assert lm.stop("dist-stop") is True
+    t.join(timeout=40)
+    assert done.get("finished") and time.time() - t0 < 55
+    assert all(p.poll() is not None for p in procs)  # nothing left running
