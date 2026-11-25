@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import baselines, ops, test_runs, webhooks
 from app.config import settings
 from app.db.session import init_db
+from app.services import jira_poll
 from app.services.jobs import Worker
 
 
@@ -16,9 +17,14 @@ async def lifespan(_: FastAPI):
     if settings.WORKER_MODE == "thread":
         worker = Worker()
         worker.start()
+    poller = None
+    if jira_poll.configured() and settings.WORKER_MODE != "inline":
+        poller = jira_poll.Poller()
+        poller.start()
     yield
-    if worker:
-        worker.stop()
+    for t in (worker, poller):
+        if t:
+            t.stop()
 
 
 app = FastAPI(title="AI Performance Testing System", lifespan=lifespan)

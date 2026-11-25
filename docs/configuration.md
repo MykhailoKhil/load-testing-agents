@@ -62,6 +62,8 @@ The Jira webhook uses its own HMAC secret, not these keys.
 |---|---|
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | Post comments on the Jira issue: plan ready, report, failures |
 | `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` | Read Confluence pages linked from the issue |
+| `JIRA_POLL_SECONDS` | `0` (off) | Ask Jira for new issues every N seconds (min 5) instead of waiting for a webhook, which Jira Cloud cannot send to a laptop. Read-only, uses the `JIRA_*` credentials |
+| `JIRA_POLL_JQL` | `labels = "performance-test" AND statusCategory != Done ORDER BY created DESC` | Which issues start a run |
 | `PROMETHEUS_URL` | Infrastructure metrics and time series for each run |
 
 ## Targets: the services a test may hit

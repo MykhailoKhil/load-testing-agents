@@ -100,6 +100,10 @@ docs/  scripts/
 
 See [TASKS.md](TASKS.md). Phases: Foundation, AI agents, Execution, Observability, AI analysis, Production readiness. The six-week estimate assumes one experienced engineer and that Locust, Prometheus and Kubernetes already exist. It is a guide, not a commitment.
 
+## Jira from your laptop
+
+Jira Cloud cannot send a webhook to a laptop. Set `JIRA_POLL_SECONDS=30` (with the `JIRA_*` variables) and the API asks Jira for issues matching `JIRA_POLL_JQL` (default: label `performance-test`, not Done) and plans every one that has no run yet, the same as a webhook would. Read-only, no tunnel needed. With a public URL you can use a real webhook instead (`POST /api/v1/webhooks/jira`, signed with `JIRA_WEBHOOK_SECRET`). The platform comments on the issue when the plan is ready and when the run finishes. Verified against a real Jira Cloud site: a labelled issue was picked up by the poller, planned by the LLM, approved from the CLI, load-tested, and the plan and the report came back as comments. Confluence on the same site returned 401 (probably not enabled there), so Confluence reading is untested.
+
 ## Reproducing a run, and watching the platform
 
 Each run writes `artifacts/<run id>/metadata.json` next to the Locust CSV/HTML and `report.md`: the exact plan and its fingerprint, the hash of the Locust code, the platform's git commit (`GIT_SHA`, set at Docker build with `GIT_SHA=$(git rev-parse HEAD) docker compose up --build`, else asked of git), Python and Locust versions, the target's base URL and limits (never the secret or the name of its variable), how many processes it used, who approved the plan and the execution, and the start and finish times. `GET /api/v1/metrics` exposes the platform's own state in Prometheus text format: runs and jobs by status, running tests, and `aipts_oldest_queued_job_age_seconds` (alert when it keeps growing: nothing is picking up work). It needs the same `X-API-Key` as every other endpoint.

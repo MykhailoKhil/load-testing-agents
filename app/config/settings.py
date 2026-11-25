@@ -35,3 +35,7 @@ JOB_MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))
 API_KEYS_FILE = os.getenv("API_KEYS_FILE", "")
 # When "1", whoever approves the execution must be a different person than who approved the plan.
 REQUIRE_TWO_PERSON_APPROVAL = os.getenv("REQUIRE_TWO_PERSON_APPROVAL") == "1"
+# Jira Cloud cannot call a webhook on your laptop. With JIRA_POLL_SECONDS > 0 the API asks Jira for new issues
+# instead (read-only, same JIRA_* credentials). 0 = off.
+JIRA_POLL_SECONDS = int(os.getenv("JIRA_POLL_SECONDS", "0"))
+JIRA_POLL_JQL = os.getenv("JIRA_POLL_JQL", 'labels = "performance-test" AND statusCategory != Done ORDER BY created DESC')

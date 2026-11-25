@@ -72,6 +72,10 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] API catalog in the Requirements prompt; Confluence pages linked from the issue as untrusted context (read-only, host allowlist)
 - [ ] YAML OpenAPI specs; Confluence page publishing (reports)
 
+## Jira (done against a real Cloud site)
+- [x] Comments on the issue (plan ready, report, failures), API token, poller instead of a webhook, issue to plan to run to report verified
+- [ ] A real Jira webhook (needs a public URL), transitions of the issue status, Confluence (401 on the test site)
+
 ## Operating it (done)
 - [x] Targets from a validated JSON file (`TARGETS_FILE`), no code change to add a service
 - [x] List runs, audit trail, queue and targets overview endpoints

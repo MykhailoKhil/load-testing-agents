@@ -11,3 +11,9 @@ class JiraClient:
         # REST v2 takes plain text; v3 would need the Atlassian Document Format.
         r = self._http.post(f"/rest/api/2/issue/{issue_key}/comment", json={"body": body[:MAX_COMMENT_CHARS]})
         r.raise_for_status()
+
+    def search(self, jql: str, limit: int = 50) -> list[dict]:
+        """Issues matching `jql` with the fields planning needs. Read-only. (/search was removed from Jira Cloud.)"""
+        r = self._http.get("/rest/api/2/search/jql", params={"jql": jql, "fields": "summary,description,labels", "maxResults": limit})
+        r.raise_for_status()
+        return r.json().get("issues", [])
