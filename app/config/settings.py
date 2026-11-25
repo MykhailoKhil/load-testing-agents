@@ -26,3 +26,8 @@ APPROVAL_TTL_SECONDS = int(os.getenv("APPROVAL_TTL_SECONDS", "86400"))
 CONFLUENCE_BASE_URL = os.getenv("CONFLUENCE_BASE_URL", "")  # e.g. https://yourco.atlassian.net
 CONFLUENCE_EMAIL = os.getenv("CONFLUENCE_EMAIL", "")
 CONFLUENCE_API_TOKEN = os.getenv("CONFLUENCE_API_TOKEN", "")
+# Who runs queued jobs: "thread" = a worker thread inside the API process (default), "inline" = right after
+# the request (tests), "external" = a separate `python -m app.worker` process.
+WORKER_MODE = os.getenv("WORKER_MODE", "thread")
+WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "1"))
+JOB_MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))

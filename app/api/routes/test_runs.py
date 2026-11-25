@@ -13,8 +13,8 @@ from app.execution.locust import run_locust, stop, template_hash
 from app.execution.policy import TARGETS, Approval, PolicyError, resolve_auth, resolve_users, validate_execution_policy
 from app.schemas.execution_spec import TestRunSpec
 from app.services.baseline import set_baseline
-from app.api.routes.webhooks import get_llm
-from app.services.test_run_service import collect_infra, execute_run
+from app.ai.factory import get_llm
+from app.services.jobs import drain, enqueue
 
 
 def require_api_key(x_api_key: str = Header(default="")) -> None:
@@ -158,8 +158,10 @@ def start(run_id: str, body: Actor, background: BackgroundTasks,
         resolve_users(TARGETS[spec.target_id], spec)
     except PolicyError as e:
         raise HTTPException(422, str(e))
+    enqueue(db, "execute", run_id)  # committed together with the status change: no "running" run without a job
     _move(db, run, body.approved_by, "start", expect={EXEC_OK}, to="running")
-    background.add_task(execute_run, run_id, runner, collect_infra, get_llm)
+    if settings.WORKER_MODE == "inline":  # tests: run it right after the response, with the injected runner
+        background.add_task(drain, runner, get_llm)
     return _view(run)
 
 

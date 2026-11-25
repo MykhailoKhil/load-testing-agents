@@ -144,6 +144,10 @@ The URL comes from the operator's target config, never from the plan or the Jira
 
 Not supported yet: OAuth redirects, 2FA, token refresh mid-test, request signing, branching or loops inside a scenario, several scenarios with weights, Confluence as context.
 
+## Background jobs
+
+Planning (Jira issue -> plan) and test runs are rows in a `jobs` table, not in-memory background tasks, so they survive a restart. `WORKER_MODE` chooses who runs them: `thread` (default, a worker thread inside the API), `external` (run `python -m app.worker` separately), `inline` (tests). After a restart: a planning job that was running is queued again (up to `JOB_MAX_ATTEMPTS`); a load test that was running is **not** repeated, its run is marked failed and needs a new approval. This assumes one worker process (see the shortcut note in `app/services/jobs.py`). A Redis/Celery queue was not needed; the table is enough until several workers are required.
+
 ## Local development
 
 Tests: `.venv/bin/python -m pytest -q`. Run without Jira: start the API (SQLite is fine) and send a signed fake webhook with `scripts/fake_jira.py`.

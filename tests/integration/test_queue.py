@@ -1,0 +1,112 @@
+import time
+
+from sqlalchemy import select
+
+from app.config import settings
+from app.db import session as dbs
+from app.db.models import AuditLog, Job, TestRun
+from app.services import jobs
+from tests.integration.test_api import H, WHO, SPEC, c, make  # noqa: F401  (c is the shared fixture)
+from tests.integration.test_jira_flow import GOOD, FakeLLM, hook
+
+
+def external(monkeypatch):
+    monkeypatch.setattr(settings, "WORKER_MODE", "external")  # the request only enqueues
+
+
+def status(c, run_id):
+    return c.get(f"/api/v1/test-runs/{run_id}", headers=H).json()["status"]
+
+
+def test_webhook_only_enqueues_and_a_worker_does_the_planning(c, monkeypatch):
+    external(monkeypatch)
+    hook(c, FakeLLM(GOOD))
+    assert status(c, "perf-PERF-1") == "created"  # nothing ran yet
+    with dbs.SessionLocal() as db:
+        assert [(j.kind, j.status) for j in db.scalars(select(Job)).all()] == [("plan", "queued")]
+    assert jobs.drain(llm_factory=lambda: FakeLLM(GOOD)) == 1
+    assert status(c, "perf-PERF-1") == "pending_plan_approval"
+    with dbs.SessionLocal() as db:
+        assert db.scalars(select(Job)).one().status == "done"
+
+
+def test_jobs_run_oldest_first(c, monkeypatch):
+    external(monkeypatch)
+    hook(c, FakeLLM(GOOD), key="PERF-1")
+    hook(c, FakeLLM(GOOD), key="PERF-2")
+    assert jobs.claim()[2] == "perf-PERF-1" and jobs.claim()[2] == "perf-PERF-2" and jobs.claim() is None
+
+
+def test_restart_requeues_planning_but_gives_up_after_max_attempts(c, monkeypatch):
+    external(monkeypatch)
+    hook(c, FakeLLM(GOOD))
+    jobs.claim()  # the "old process" took the job and died
+    jobs.recover()
+    with dbs.SessionLocal() as db:
+        job = db.scalars(select(Job)).one()
+        assert job.status == "queued" and job.attempts == 1
+        assert "job-requeued-after-restart" in [a.action for a in db.scalars(select(AuditLog)).all()]
+    for _ in range(settings.JOB_MAX_ATTEMPTS):  # keeps dying
+        jobs.claim()
+        jobs.recover()
+    with dbs.SessionLocal() as db:
+        assert db.scalars(select(Job)).one().status == "failed"
+        assert db.get(TestRun, "perf-PERF-1").status == "failed"
+
+
+def test_a_load_test_interrupted_by_a_restart_is_not_run_again(c, monkeypatch):
+    external(monkeypatch)
+    make(c)
+    for step in ("approve-plan", "approve-execution", "start"):
+        c.post(f"/api/v1/test-runs/r1/{step}", json=WHO, headers=H)
+    assert jobs.claim()[1] == "execute"  # taken by a process that then died
+    jobs.recover()
+    ran = []
+    assert jobs.drain(runner=lambda *a: ran.append(1)) == 0  # nothing to run
+    assert ran == []
+    run = c.get("/api/v1/test-runs/r1", headers=H).json()
+    assert run["status"] == "failed" and "restart" in run["error"]
+
+
+def test_a_test_cancelled_while_queued_never_runs(c, monkeypatch):
+    external(monkeypatch)
+    make(c)
+    for step in ("approve-plan", "approve-execution", "start"):
+        c.post(f"/api/v1/test-runs/r1/{step}", json=WHO, headers=H)
+    c.post("/api/v1/test-runs/r1/cancel", json=WHO, headers=H)
+    ran = []
+    jobs.drain(runner=lambda *a: ran.append(1))
+    assert ran == [] and status(c, "r1") == "cancelled"
+    with dbs.SessionLocal() as db:
+        assert db.scalars(select(Job)).one().status == "done"
+
+
+def test_worker_thread_processes_jobs_on_its_own(c, monkeypatch):
+    external(monkeypatch)
+    monkeypatch.setattr(settings, "WORKER_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(jobs, "get_llm", lambda: FakeLLM(GOOD))
+    hook(c, FakeLLM(GOOD))
+    w = jobs.Worker()
+    w.start()
+    try:
+        for _ in range(100):
+            if status(c, "perf-PERF-1") != "created":
+                break
+            time.sleep(0.05)
+    finally:
+        w.stop()
+    assert status(c, "perf-PERF-1") == "pending_plan_approval"
+
+
+def test_planning_without_an_llm_key_fails_the_run_not_the_request(c, monkeypatch):
+    external(monkeypatch)
+    monkeypatch.setattr(jobs.settings, "FAKE_LLM", False)
+
+    class NoKey:
+        def structured_output(self, *a):
+            raise RuntimeError("OPENAI_API_KEY is not set")
+
+    hook(c, FakeLLM(GOOD))  # accepted: building the client is deferred to the job
+    jobs.drain(llm_factory=lambda: NoKey())
+    run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
+    assert run["status"] == "failed" and "OPENAI_API_KEY" in run["error"]

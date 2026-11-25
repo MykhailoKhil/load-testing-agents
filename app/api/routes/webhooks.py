@@ -4,23 +4,16 @@ import hmac
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.ai.client import LLM, make_llm
+from app.ai.client import LLM
+from app.ai.factory import get_llm  # noqa: F401  (re-exported: tests override it through this module)
 from app.config import settings
 from app.db.models import AuditLog, TestRun
 from app.db.session import get_session
-from app.services.test_run_service import plan_run
+from app.services.jobs import drain, enqueue
 
 router = APIRouter(prefix="/api/v1/webhooks")
 
 TRIGGER_LABEL = "performance-test"
-
-
-def get_llm() -> LLM:
-    if settings.FAKE_LLM:  # local demo without an OpenAI key
-        from app.ai.fake import FakeLLM
-
-        return FakeLLM()
-    return make_llm(settings.LLM_PROVIDER)
 
 
 def _signature_ok(body: bytes, header: str) -> bool:
@@ -52,8 +45,9 @@ async def jira(
         return {"status": "duplicate", "run_id": run_id}
     db.add(TestRun(id=run_id, jira_issue=key, status="created"))
     db.add(AuditLog(run_id=run_id, actor="jira", action="webhook"))
-    db.commit()
-
     text = f"{fields.get('summary', '')}\n\n{fields.get('description') or ''}"
-    background.add_task(plan_run, run_id, key, text, llm)
+    enqueue(db, "plan", run_id, {"issue_key": key, "text": text})
+    db.commit()  # run, audit entry and job together: a crash cannot leave a run nobody will plan
+    if settings.WORKER_MODE == "inline":  # tests: run it right after the response, with the injected LLM
+        background.add_task(drain, None, lambda: llm)
     return {"status": "accepted", "run_id": run_id}

@@ -8,7 +8,7 @@ Start with the first 5 tasks (Phase 1 + 2), then add Locust execution.
 - [x] Monorepo skeleton, `pyproject.toml`, Dockerfile, `docker-compose.yaml` (lock file + Makefile still open)
 - [x] FastAPI app, settings, API-key authentication
 - [x] PostgreSQL schema via Alembic migrations (`app/db/migrations`, run at startup on non-SQLite; an old create_all database is adopted by stamping; a test fails if models and migrations drift). Verified on Postgres 16, fresh and adopted. Still open: `services`, `test_plans`, `test_executions`, `test_metrics`, `agent_runs`, `test_artifacts`, `performance_findings` tables
-- [ ] Redis + Celery worker (long workflows never run inside an HTTP request)
+- [x] Job queue in the database (no Redis/Celery): planning and test runs are jobs, claimed with SKIP LOCKED, run by a worker thread or `python -m app.worker`, recovered after a restart (planning is re-queued, a load test is never silently repeated). Verified on Postgres by killing the API mid-test. Open: leases for several workers, retry/backoff for runs
 - [x] Test Run API: create, get, plan
 - [x] `TestRunSpec` + Pydantic schemas, execution policy (`validate_execution_policy`) with per-environment/per-target limits (`app/schemas/execution_spec.py`, `app/execution/policy.py`, 8 unit tests)
 - [x] Approval API (approve-plan, approve-execution, reject, cancel), bound to spec fingerprint (approval expiry via `APPROVAL_TTL_SECONDS`, default 24h; approvals also bound to the Locust template hash)
