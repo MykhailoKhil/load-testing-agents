@@ -11,6 +11,8 @@ from pathlib import Path
 
 import psutil
 
+from app.analysis.timeline import parse_history
+from app.analysis.timeline import summarize as summarize_timeline
 from app.execution.policy import TARGETS, resolve_auth, resolve_users
 from app.schemas.execution_spec import TestRunSpec
 
@@ -168,6 +170,10 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
         raise RuntimeError(f"locust produced no stats (exit {master.returncode}): {stderr[-300:]}")
     result = parse_stats(stats)
     result["steps"] = parse_step_stats(stats)
+    history = Path(f"{prefix}_stats_history.csv")
+    if history.exists():
+        cap = spec.sla.error_rate if spec.sla.error_rate is not None else DEFAULT_MAX_ERROR_RATE
+        result["timeline"] = summarize_timeline(parse_history(history), spec.sla.p95_ms, cap)
     busy = [c for c in cpus if c]
     if busy:  # percent of ONE core, per process: the worst process decides whether the generator is the limit
         result["generator"] = {"cpu_avg": round(max(sum(c) / len(c) for c in busy), 1),

@@ -152,6 +152,10 @@ Not supported yet: OAuth redirects, 2FA, token refresh mid-test, request signing
 
 The same TPS, duration, worker and request-rate limits apply to the expanded stages. One virtual user is about one iteration per second, so a single Locust process is limited; very large peaks (the 50k TPS idea) need distributed workers, which do not exist yet.
 
+## Where did it break?
+
+Locust writes its per-second history; code (`app/analysis/timeline.py`) finds the first moment the p95 limit or the error budget was exceeded for 5 seconds in a row and reports the load then (virtual users, which is about iterations per second, plus the measured rps) and the best sustained throughput of the run. It is most useful with a ramp (stress) plan: "p95 exceeded 60 ms from t=9s with 13 virtual users" tells you where the knee is. It appears as a finding, in the report ("Load vs latency") and in `result.timeline`. Locust's rps is a lagging 10 s average, so the user count is the better load figure while ramping.
+
 ## Plan review
 
 When a plan is made, code reviews it (`app/analysis/review.py`) and stores the result on the run (`review` in `GET /test-runs/{id}`) and in the Jira plan comment. It is advisory and never blocks; policy blocks what is forbidden, this flags what is allowed but likely misleading: no warm-up, the peak held under 60 s, a test under 30 s, an abrupt jump, requests that send identical data every time (duplicates, caches), a payment without `Idempotency-Key`, mutating steps without `expect_status`, which data the test will change in which environment, a thin SLA, one worker for a big peak.

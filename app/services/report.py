@@ -23,6 +23,12 @@ def build_report(run_id: str, spec: TestRunSpec, result: dict, findings: list[di
         f"| throughput | {result['rps']:.1f} rps | | |",
         f"| requests / failures | {result['requests']} / {result['failures']} | | |",
     ]
+    tl = result.get("timeline")
+    if tl:
+        lines += ["", "## Load vs latency", f"- best sustained throughput: {tl['max_sustained_rps']} rps over {tl['seconds']} s"]
+        for key, label in (("latency_breach", "p95 limit first exceeded"), ("error_breach", "error budget first exceeded")):
+            b = tl.get(key)
+            lines.append(f"- {label}: " + (f"from t={b['t']}s with {b['users']} virtual users (about {b['users']} iterations/s; measured {b['rps']} rps)" if b else "never"))
     if result.get("generator"):
         g = result["generator"]
         lines += ["", f"Load generator CPU: avg {g['cpu_avg']}% / max {g['cpu_max']}% of one core ({g['samples']} samples)"]

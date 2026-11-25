@@ -89,3 +89,9 @@ def test_generator_cpu_is_sampled_during_a_real_run(server, tmp_path):
     r = run_locust(spec(stages=[{"duration_seconds": 5, "target_tps": 5}]), server, tmp_path)
     g = r["generator"]
     assert g["samples"] >= 2 and 0 <= g["cpu_avg"] <= g["cpu_max"] and "avg_ms" in r["steps"]["POST /api/orders"]
+
+
+def test_a_real_run_has_a_timeline_without_breaches_on_a_fast_target(server, tmp_path):
+    r = run_locust(spec(stages=[{"duration_seconds": 8, "target_tps": 5}]), server, tmp_path)
+    tl = r["timeline"]
+    assert tl["max_sustained_rps"] > 1 and tl["latency_breach"] is None and tl["error_breach"] is None

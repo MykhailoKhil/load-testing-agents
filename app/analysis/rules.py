@@ -86,6 +86,20 @@ def analyze(spec: TestRunSpec, result: dict) -> list[dict]:
                 [f"one scenario iteration takes about {iteration_ms:.0f} ms, but each virtual user is paced at one iteration per {ITERATION_LIMIT_MS} ms"],
                 "The achieved rate is capped by response time, so the planned TPS was not applied to the target",
                 ["Lower the planned TPS expectation or add virtual users per TPS"])
+    tl = result.get("timeline") or {}
+    if tl.get("latency_breach"):
+        b = tl["latency_breach"]
+        add("high", "Latency limit first exceeded under load",
+            [f"p95 stayed above {spec.sla.p95_ms} ms from t={b['t']}s, with {b['users']} virtual users (planned load about {b['users']} iterations/s; "
+             f"measured {b['rps']} rps, a lagging 10 s average)",
+             f"best sustained throughput of the run: {tl['max_sustained_rps']} rps"],
+            None, [f"Look at infrastructure metrics around t={b['t']}s", "Repeat with a ramp ending just below this load"])
+    if tl.get("error_breach"):
+        b = tl["error_breach"]
+        add("high", "Error budget first exceeded under load",
+            [f"errors exceeded the budget from t={b['t']}s, with {b['users']} virtual users (planned load about {b['users']} iterations/s; "
+             f"measured {b['rps']} rps, a lagging 10 s average)"],
+            None, [f"Check target logs and saturation around t={b['t']}s"])
     pool = result.get("user_pool")
     if pool and pool["rows"] < pool["peak_virtual_users"]:
         add("info", "Test accounts reused",
