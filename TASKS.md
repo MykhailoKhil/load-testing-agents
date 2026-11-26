@@ -5,7 +5,7 @@ First success criterion (met locally and on a real Jira Cloud site): one Jira ta
 
 ## What is left (prioritized) - updated 2026-11-25
 
-Everything below runs locally and is covered by tests (262) and CI. What follows is what stands between this and use by other people on a real system.
+Everything below runs locally and is covered by tests (299) and CI. What follows is what stands between this and use by other people on a real system.
 
 ### Must do first
 - [x] **Detailed HOWTO with step-by-step deployment and usage** (`docs/HOWTO.md`, linked from the README): demo, configuration of a real service, keys and roles, Jira, Docker Compose deployment (backup, restore, upgrade, rollback), a worked Jira issue, reading a report, operations, troubleshooting table, security checklist. Commands were run on a clean clone; the demo, Compose start, backup/restore and the placeholder-secret guard are verified. **Still to verify and then update the HOWTO:** a Linux server (only Docker Desktop on macOS was used), a real Jira webhook, the Caddy/nginx proxy examples, the Prometheus alert and scrape-header examples, Confluence, the Anthropic provider. Later: a Ukrainian version.
@@ -15,6 +15,7 @@ Everything below runs locally and is covered by tests (262) and CI. What follows
 
 ### Should do next
 - [~] Kubernetes runner: **done and verified on a local kind cluster** (a Job per run, a Secret owned by the Job, non-root/read-only/no-token pod, quota, limits, NetworkPolicy and RBAC manifests, cancel deletes the Job, artifacts and metadata back, cleanup). Also done and verified on kind: the API itself inside the cluster (`deploy/kubernetes/api.yaml`, `postgres-dev.yaml`, cross-namespace RBAC checked verb by verb). Open: a real managed cluster and registry, Ingress with TLS, a PersistentVolumeClaim for artifacts, several pods per test (Locust master/workers across pods), NetworkPolicy enforcement check, image digest in `metadata.json`, artifacts to S3/Spaces. Terraform stays deferred.
+- [x] Replan: `POST /test-runs/{id}/replan` and `python -m app.cli replan` re-read the issue and plan again, dropping approvals (before the test starts)
 - [ ] Jira: a real webhook (needs a public URL), issue status transitions, update one comment in place instead of adding new ones, Confluence check on a site that has it, publishing the report to Confluence.
 - [ ] Real evaluation set: 30-50 cases from real Jira issues, RCA accuracy, run it in CI against a model with a pass-rate gate.
 - [ ] RCA that queries metrics itself (whitelisted tools), database and connection-pool metrics, a separate findings table and the remaining tables (`services`, `agent_runs`, `test_artifacts`...).

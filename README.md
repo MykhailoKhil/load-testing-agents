@@ -61,6 +61,7 @@ Agents are Python modules (LangGraph nodes) in one service, not microservices. T
 | POST | `/api/v1/test-runs/{id}/approve-plan` | Approve plan |
 | POST | `/api/v1/test-runs/{id}/approve-execution` | Approve execution |
 | POST | `/api/v1/test-runs/{id}/reject` | Reject |
+| POST | `/api/v1/test-runs/{id}/replan` | Plan again from the current Jira issue text; drops approvals (operator) |
 | POST | `/api/v1/test-runs/{id}/cancel` | Cancel / emergency stop |
 | GET | `/api/v1/test-runs/{id}/results` | Results |
 | GET | `/api/v1/test-runs/{id}/report` | Report |

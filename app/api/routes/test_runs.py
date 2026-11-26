@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
@@ -15,6 +16,8 @@ from app.execution.policy import TARGETS, Approval, PolicyError, resolve_auth, r
 from app.schemas.execution_spec import TestRunSpec
 from app.services.baseline import set_baseline
 from app.ai.factory import get_llm
+from app.integrations.jira.client import JiraClient
+from app.services.intake import issue_text
 from app.services.jobs import drain, enqueue
 
 
@@ -226,6 +229,36 @@ def reject(run_id: str, body: Actor = Actor(), who: Principal = Depends(require(
     name = actor_name(who, body.approved_by)
     run = _get(db, run_id)
     _move(db, run, name, "reject", expect={PENDING, PLAN_OK}, to=REJECTED)
+    return _view(run)
+
+
+REPLANNABLE = {"failed", REJECTED, PENDING, PLAN_OK, EXEC_OK}
+
+
+@router.post("/{run_id}/replan", status_code=202)
+def replan(run_id: str, background: BackgroundTasks, body: Actor = Actor(), who: Principal = Depends(require("operator")),
+           db: Session = Depends(get_session), llm=Depends(get_llm)):
+    """Plan again from the current text of the Jira issue (it was edited, or planning failed). Approvals are dropped."""
+    name = actor_name(who, body.approved_by)
+    run = _get(db, run_id)
+    if run.status not in REPLANNABLE:
+        raise HTTPException(409, f"cannot replan from status {run.status}")
+    if not run.jira_issue:
+        raise HTTPException(409, "run has no Jira issue to read the text from")
+    if not (settings.JIRA_BASE_URL and settings.JIRA_EMAIL and settings.JIRA_API_TOKEN):
+        raise HTTPException(409, "Jira is not configured (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN)")
+    try:  # never fall back to old text: the point is to plan from the new one
+        fields = JiraClient(settings.JIRA_BASE_URL, settings.JIRA_EMAIL, settings.JIRA_API_TOKEN).get_issue(run.jira_issue).get("fields") or {}
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"cannot read {run.jira_issue} from Jira: {type(e).__name__}")
+    run.spec = run.review = run.error = run.plan_fingerprint = None
+    run.approved_by = run.plan_approved_by = run.plan_approved_at = run.exec_approved_at = None
+    run.status = "created"
+    db.add(AuditLog(run_id=run.id, actor=name, action="replan"))
+    enqueue(db, "plan", run.id, {"issue_key": run.jira_issue, "text": issue_text(fields)})
+    db.commit()
+    if settings.WORKER_MODE == "inline":
+        background.add_task(drain, None, lambda: llm)
     return _view(run)
 
 

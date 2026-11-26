@@ -20,3 +20,9 @@ class JiraClient:
         r = self._http.get("/rest/api/2/search/jql", params={"jql": jql, "fields": "summary,description,labels", "maxResults": limit})
         r.raise_for_status()
         return r.json().get("issues", [])
+
+    def get_issue(self, key: str) -> dict:
+        """One issue with the fields planning needs. Read-only."""
+        r = self._http.get(f"/rest/api/2/issue/{key}", params={"fields": "summary,description,labels"})
+        r.raise_for_status()
+        return r.json()

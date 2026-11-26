@@ -388,6 +388,8 @@ When it finishes, a second comment appears on the issue.
 - The **AI summary** is wording around these numbers; it cannot add findings.
 
 ### 7.5 Compare runs (baseline)
+Issue text changed, or the plan is wrong? Edit the issue and run `python -m app.cli replan perf-KAN-7`. Allowed until the test starts; every approval is dropped and both must be given again.
+
 After a good run: `python -m app.cli set-baseline perf-KAN-7`. Later runs of the **same service and the same workload** are
 compared with it (p95 +20% or throughput -10% or errors +1 point is flagged as a regression); a different workload is
 reported as not comparable.
@@ -433,7 +435,7 @@ weekly *Dependency audit* workflow reports known vulnerabilities in the locked v
 | `403 your key may not do this: it needs the 'approver' role` | role missing | ask an admin to add the role |
 | `403 two-person rule` | you approved the plan and the execution | another person approves the execution |
 | run stays `created` | no worker or LLM trouble | `docker compose logs api`; `WORKER_MODE` must be `thread` (default) or a separate `python -m app.worker` must run; `python -m app.cli jobs` |
-| run `failed`: `missing: ['expected_tps']` (or `p95_ms`, `endpoint`) | the issue does not say it | edit the issue; planning is not repeated by itself: create a new issue or run for it (one run per issue) |
+| run `failed`: `missing: ['expected_tps']` (or `p95_ms`, `endpoint`) | the issue does not say it | edit the issue, then `python -m app.cli replan perf-KAN-7` (reads the issue text again, drops any approvals, plans again; needs the `operator` role and the `JIRA_*` settings) |
 | run `failed`: `not in the API's OpenAPI document` | endpoint typo or the API does not have it | fix the issue with an endpoint from the list in the message |
 | run `failed`: `violates limits` | the plan exceeds `max_tps`, `max_duration_seconds` or `max_workers` | ask for less, or raise the limit in the targets file on purpose |
 | `AuthenticationError ... 401` from the LLM | key and base URL do not match (a gateway key sent to api.openai.com) | set `OPENAI_BASE_URL` and `OPENAI_MODEL` |

@@ -249,3 +249,51 @@ def test_the_plan_review_is_stored_shown_on_the_run_and_posted_to_jira(c, monkey
     run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
     assert isinstance(run["review"], list) and all({"severity", "check", "message"} <= set(r) for r in run["review"])
     assert "Review:" in comments[0]
+
+
+class FakeJira:
+    text = {"summary": "new", "description": "edited text"}
+    fail = False
+
+    def __init__(self, *a, **kw):
+        pass
+
+    def get_issue(self, key):
+        import httpx
+        if FakeJira.fail:
+            raise httpx.ConnectError("down")
+        return {"key": key, "fields": FakeJira.text}
+
+
+@pytest.fixture
+def jira_on(monkeypatch):
+    from app.api.routes import test_runs
+    from app.config import settings
+    FakeJira.fail = False
+    monkeypatch.setattr(test_runs, "JiraClient", FakeJira)
+    for k, v in (("JIRA_BASE_URL", "https://j"), ("JIRA_EMAIL", "e"), ("JIRA_API_TOKEN", "t")):
+        monkeypatch.setattr(settings, k, v)
+
+
+def test_replan_resets_approvals_and_plans_again(c, jira_on):
+    hook(c, FakeLLM(GOOD))
+    who = {"approved_by": "mike"}
+    assert c.post("/api/v1/test-runs/perf-PERF-1/approve-plan", headers=H, json=who).status_code == 200
+    r = c.post("/api/v1/test-runs/perf-PERF-1/replan", headers=H, json={"approved_by": "ann"})
+    assert r.status_code == 202
+    run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
+    assert run["status"] == "pending_plan_approval" and run["spec"]  # planned again, from the new text
+    assert c.post("/api/v1/test-runs/perf-PERF-1/approve-execution", headers=H, json={"approved_by": "bob"}).status_code == 409
+    actions = [a["action"] for a in c.get("/api/v1/test-runs/perf-PERF-1/audit", headers=H).json()]
+    assert "replan" in actions
+
+
+def test_replan_refused_for_finished_or_unreadable(c, jira_on):
+    hook(c, FakeLLM(GOOD))
+    FakeJira.fail = True
+    assert c.post("/api/v1/test-runs/perf-PERF-1/replan", headers=H, json={"approved_by": "ann"}).status_code == 502
+    assert c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()["status"] == "pending_plan_approval"  # untouched
+    FakeJira.fail = False
+    c.post("/api/v1/test-runs/perf-PERF-1/cancel", headers=H, json={"approved_by": "mike"})
+    assert c.post("/api/v1/test-runs/perf-PERF-1/replan", headers=H, json={"approved_by": "ann"}).status_code == 409
+    assert c.post("/api/v1/test-runs/nope/replan", headers=H, json={"approved_by": "ann"}).status_code == 404

@@ -74,7 +74,8 @@ def main(argv=None, http: httpx.Client | None = None) -> int:
         sub.add_parser(name, help=hlp).add_argument("run_id")
     for name, hlp in (("approve-plan", "approve the plan"), ("approve-execution", "approve running it"),
                       ("start", "start the approved test"), ("cancel", "cancel (also stops a running test)"),
-                      ("reject", "reject the plan"), ("set-baseline", "make this passed run the baseline")):
+                      ("reject", "reject the plan"),
+                      ("replan", "plan again from the current Jira issue text"), ("set-baseline", "make this passed run the baseline")):
         p = sub.add_parser(name, help=hlp)
         p.add_argument("run_id")
         p.add_argument("--by", default=getpass.getuser(), help="who is doing this (recorded in the audit log)")

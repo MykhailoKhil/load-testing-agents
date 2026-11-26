@@ -40,3 +40,15 @@ def test_notify_skipped_when_unconfigured(monkeypatch):
     monkeypatch.setattr(notify.settings, "JIRA_EMAIL", "e")
     monkeypatch.setattr(notify.settings, "JIRA_API_TOKEN", "t")
     assert notify.notify_jira(None, "x") is False  # no issue key, nothing to comment on
+
+
+def test_get_issue_request_shape():
+    seen = {}
+
+    def handler(req):
+        seen["url"] = str(req.url)
+        return httpx.Response(200, json={"key": "K-1", "fields": {"summary": "s"}})
+
+    out = JiraClient("https://j.example.com", "e", "t", transport=httpx.MockTransport(handler)).get_issue("K-1")
+    assert out["fields"]["summary"] == "s"
+    assert seen["url"].startswith("https://j.example.com/rest/api/2/issue/K-1?")
