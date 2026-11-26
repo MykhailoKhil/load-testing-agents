@@ -22,7 +22,11 @@ for port in 8000 9000 9090 9100; do
 done
 rm -f local.db
 PROMDIR=$(mktemp -d)
-cleanup() { kill "$API" "$TGT" "${PROM:-}" 2>/dev/null || true; rm -rf local.db "$PROMDIR"; }
+cleanup() {
+  kill "$API" "$TGT" ${PROM:+"$PROM"} 2>/dev/null || true
+  wait "$API" "$TGT" ${PROM:+"$PROM"} 2>/dev/null || true   # so the ports are free when this returns (a second demo right after starts cleanly)
+  rm -rf local.db "$PROMDIR"
+}
 trap cleanup EXIT
 $PY scripts/dummy_target.py & TGT=$!
 if command -v prometheus >/dev/null; then
