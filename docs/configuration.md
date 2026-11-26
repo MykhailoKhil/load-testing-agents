@@ -10,6 +10,8 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 | `DATABASE_URL` | `postgresql+psycopg://aipts:aipts@localhost:5432/aipts` | SQLAlchemy URL. Postgres runs Alembic migrations at startup; SQLite (`sqlite:///x.db`) is for tests and quick runs |
 | `API_KEY` | empty | Shared key for the `X-API-Key` header. Empty rejects every request |
 | `API_KEYS_FILE` | empty | JSON of per-person keys and roles (see "Who may do what"). When set, the shared `API_KEY` stops working |
+| `AUTH_MAX_FAILURES`, `AUTH_WINDOW_SECONDS`, `AUTH_LOCKOUT_SECONDS` | `10`, `300`, `600` | After 10 failed API keys or webhook signatures within 5 minutes an address is refused (429) for 10 minutes. In memory, per process |
+| `TRUST_PROXY_HEADERS` | unset | `1` only behind your own reverse proxy that sets `X-Forwarded-For` to the real client (`deploy/nginx` does): the last entry is used as the address. Never set it when the API is reachable directly |
 | `REQUIRE_TWO_PERSON_APPROVAL` | unset | `1`: the execution must be approved by someone other than who approved the plan |
 | `JIRA_WEBHOOK_SECRET` | empty | HMAC secret of the Jira webhook (`X-Hub-Signature`). Empty rejects every webhook |
 | `GIT_SHA` | asked of git | Version of the platform written into each run's `metadata.json` (the Docker image sets it at build time) |

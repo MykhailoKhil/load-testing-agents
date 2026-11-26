@@ -27,8 +27,10 @@ What protects a real system from this platform, and what does not. Checked by te
   workflow runs `pip-audit` on them (no known vulnerabilities at the last run). Gaps: the locks are for Python 3.12 on Linux
   (a local `pip install -e ".[dev]"` is unpinned), GitHub Actions are pinned by tag not by commit, the base image is pinned by tag
   not by digest, and Python packages are not auto-updated (Dependabot cannot drive `pip-compile` from `pyproject.toml`).
-- **No rate limiting or lockout** on failed API keys; put the API behind a reverse proxy with limits.
-- **TLS is not terminated here.** Run behind HTTPS; keys travel in a header.
+- **Rate limiting is basic.** The included nginx limits each address to 10 requests/s and 2 MB bodies; the API locks an address out for
+  10 minutes after 10 failed keys or webhook signatures (in memory, per process, cleared by a restart). There is no per-key limit,
+  no CAPTCHA, no alerting on lockouts, and an attacker with many addresses can still guess slowly: use long random keys.
+- **TLS** is terminated by the included nginx proxy (`docker-compose.proxy.yaml`); certificates and their renewal are yours (HSTS is on, so a mistake is sticky).
 - **The webhook has no replay protection** beyond one run per Jira issue (a replay is a no-op).
 - **No SSO, key expiry or rotation.** Keys are long-lived until you remove them from the file.
 - **The target's base URL is trusted** (it is operator config): a base URL pointing at an internal service is yours to avoid.

@@ -220,16 +220,23 @@ peak you will plan, and keep it close to the target. Distributed load across mac
    curl -s localhost:8000/healthz     # {"status":"ok"}
    ```
    Database migrations run by themselves at start. `GIT_SHA` is written into each run's `metadata.json`.
-   The API listens only on `127.0.0.1:8000`.
-4. **Put HTTPS in front** (needed for anyone else to use it; the key travels in a header). Example with Caddy
-   *(not tested here)*, in `/etc/caddy/Caddyfile`:
+   Without the proxy the API listens only on `127.0.0.1:8000`.
+4. **Put HTTPS in front** (needed for anyone else to use it: the key travels in a header). A tested nginx proxy is included:
+   it terminates TLS, redirects HTTP to HTTPS, limits each address to 10 requests/s (burst 20, more gets `429`), refuses
+   bodies over 2 MB (`413`), stops publishing port 8000, and tells the API the real client address so failed-key lockout works.
+   ```bash
+   # real certificates: put fullchain.pem and privkey.pem in deploy/certs/ (Let's Encrypt, your CA). To only try it:
+   ./scripts/self_signed_cert.sh perf.example.com
+   docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml up -d
+   curl --cacert deploy/certs/fullchain.pem https://perf.example.com/healthz      # {"status":"ok"}
    ```
-   perf.example.com {
-       request_body { max_size 2MB }
-       reverse_proxy 127.0.0.1:8000
-   }
-   ```
-   Add rate limiting at the proxy (for example nginx `limit_req`): the app itself does not throttle failed keys.
+   Use `PROXY_HTTPS_PORT` / `PROXY_HTTP_PORT` to move the ports (the HTTP redirect then points at 443). After renewing the
+   certificates: `docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml exec proxy nginx -s reload`.
+   What was checked on the running stack: TLS verified against the certificate, `http://` answers `301`, `localhost:8000`
+   does not answer, a 3 MB body gives `413`, 80 quick requests gave 38 `200` and 42 `429`, and after 10 wrong API keys the
+   address gets `429` (with `Retry-After: 600`) even for the right key, also when the caller forges `X-Forwarded-For`
+   (the proxy overwrites it). `TRUST_PROXY_HEADERS=1` is set by the override; never set it when the API is reachable directly.
+   Caddy or another proxy works too (set the same limits and `X-Forwarded-For` to the client address) *(not tested)*.
 5. **Check it from your own machine**
    ```bash
    export AIPTS_URL=https://perf.example.com AIPTS_API_KEY=<your key>
@@ -405,13 +412,13 @@ weekly *Dependency audit* workflow reports known vulnerabilities in the locked v
 ## 10. Security checklist and cleanup
 
 Before anyone else uses it:
-- [ ] HTTPS in front, port 8000 not exposed (the compose file binds `127.0.0.1`).
+- [ ] HTTPS in front (step 4 of section 6), port 8000 not exposed.
 - [ ] Personal keys with roles (section 4); the shared `API_KEY` unset or private.
 - [ ] `POSTGRES_PASSWORD` changed; `.env` mode 600 and never committed; `.env` backed up somewhere safe.
 - [ ] Targets are **test/staging** systems; `max_tps` and `max_duration_seconds` set to what the system and the generator can take.
 - [ ] Test accounts only in the users CSV; a sandbox for payments.
 - [ ] Database backup scheduled and a restore tried.
-- [ ] Rate limiting at the proxy; the server is not the one running the system under test.
+- [ ] Rate limiting at the proxy (included in step 4) and the lockout of failed keys; the server is not the one running the system under test.
 - [ ] A reminder to rotate the Jira token before it expires.
 - [ ] Read [../SECURITY.md](../SECURITY.md), especially "Not done".
 

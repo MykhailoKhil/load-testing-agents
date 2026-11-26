@@ -10,6 +10,7 @@ from app.ai.factory import get_llm  # noqa: F401  (re-exported: tests override i
 from app.config import settings
 from app.db.session import get_session
 from app.services.intake import register_issue
+from app.throttle import THROTTLE, client_ip
 from app.services.jobs import drain
 
 router = APIRouter(prefix="/api/v1/webhooks")
@@ -45,8 +46,11 @@ async def jira(
     db: Session = Depends(get_session),
     llm: LLM = Depends(get_llm),
 ):
+    ip = client_ip(request)
+    THROTTLE.check(ip)
     body = await _read_limited(request)  # before the signature check, so the limit also protects the unauthenticated path
     if not _signature_ok(body, x_hub_signature):
+        THROTTLE.failure(ip)
         raise HTTPException(401, "invalid signature")
 
     try:  # the body was consumed while counting its size, so parse the bytes we kept

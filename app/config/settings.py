@@ -39,3 +39,11 @@ REQUIRE_TWO_PERSON_APPROVAL = os.getenv("REQUIRE_TWO_PERSON_APPROVAL") == "1"
 # instead (read-only, same JIRA_* credentials). 0 = off.
 JIRA_POLL_SECONDS = int(os.getenv("JIRA_POLL_SECONDS", "0"))
 JIRA_POLL_JQL = os.getenv("JIRA_POLL_JQL", 'labels = "performance-test" AND statusCategory != Done ORDER BY created DESC')
+# Failed API key / webhook signature attempts: after AUTH_MAX_FAILURES within AUTH_WINDOW_SECONDS an address is
+# refused (429) for AUTH_LOCKOUT_SECONDS. In memory, per process.
+AUTH_MAX_FAILURES = int(os.getenv("AUTH_MAX_FAILURES", "10"))
+AUTH_WINDOW_SECONDS = int(os.getenv("AUTH_WINDOW_SECONDS", "300"))
+AUTH_LOCKOUT_SECONDS = int(os.getenv("AUTH_LOCKOUT_SECONDS", "600"))
+# "1" only when the API sits behind YOUR reverse proxy that sets X-Forwarded-For to the real client address
+# (deploy/nginx does). Never set it when the API is reachable directly: the caller could then pick its own address.
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS") == "1"

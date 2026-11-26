@@ -28,3 +28,4 @@ graphify-out/
 *.db
 artifacts/
 evals/results/
+deploy/certs/

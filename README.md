@@ -215,6 +215,10 @@ By default the model is **closed**: N virtual users, each paced at one scenario 
 
 Up to about 500 TPS (virtual users) one Locust process is used. Above that the runner starts a Locust master plus worker processes on this machine: `ceil(peak TPS / 500)`, at most `plan.workers` and at most one per CPU core (so a laptop with 8 cores can drive roughly 4000 virtual users; the target and your network are usually the limit before that). Test accounts are split between workers, so no two workers share an account. Cancel and `/stop-all` end the master and every worker. If the peak needs more processes than the machine allows, the report says so ("Not enough generator processes on this machine") and the peak was probably not reached. Truly large peaks (the 50k TPS idea) need several machines: distributed workers on Kubernetes, not built.
 
+## Behind HTTPS
+
+`docker-compose.proxy.yaml` adds a tested nginx TLS proxy (rate limit, body limit, the real client address for the failed-key lockout, port 8000 no longer published): `./scripts/self_signed_cert.sh` (or your own certificates in `deploy/certs/`), then `docker compose -f docker-compose.yaml -f docker-compose.proxy.yaml up -d`. After `AUTH_MAX_FAILURES` (10) wrong API keys or webhook signatures within 5 minutes an address is refused (429) for 10 minutes. Details: [docs/HOWTO.md](docs/HOWTO.md) section 6.
+
 ## Reproducible installs
 
 `pip install -e ".[dev]"` is fine for trying things out. CI and the Docker image install only from `requirements.lock` / `requirements-dev.lock` (exact versions with hashes, Python 3.12 on Linux: `pip install --require-hashes -r requirements-dev.lock`). Regenerate them with `./scripts/lock.sh` after changing `pyproject.toml`. The full suite passes on the locked versions, and `pip-audit` found no known vulnerabilities in them; a weekly workflow keeps checking.

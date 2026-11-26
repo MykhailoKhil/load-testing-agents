@@ -108,3 +108,39 @@ def test_the_load_generator_does_not_inherit_the_servers_secrets(monkeypatch):
         monkeypatch.setenv(k, v)
     env = _child_env()
     assert "PATH" in env and not any(k in env for k in ("API_KEY", "OPENAI_API_KEY", "JIRA_API_TOKEN", "DATABASE_URL", "SOME_TARGET_TOKEN"))
+
+
+def test_guessing_the_api_key_gets_an_address_locked_out_even_for_the_right_key(c, monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_MAX_FAILURES", 4)
+    for _ in range(4):
+        assert c.get("/api/v1/test-runs", headers={"X-API-Key": "guess"}).status_code == 401
+    r = c.get("/api/v1/test-runs", headers=H)  # the right key, but from the locked-out address
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    assert c.get("/healthz").status_code == 200  # the unauthenticated health check is not affected
+
+
+def test_a_legitimate_user_with_a_typo_is_not_locked_out(c):
+    for _ in range(3):
+        c.get("/api/v1/test-runs", headers={"X-API-Key": "typo"})
+    assert c.get("/api/v1/test-runs", headers=H).status_code == 200
+
+
+def test_bad_webhook_signatures_count_too(c, monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_MAX_FAILURES", 3)
+    for _ in range(3):
+        assert c.post("/api/v1/webhooks/jira", content=b"{}", headers={"X-Hub-Signature": "sha256=0"}).status_code == 401
+    assert c.post("/api/v1/webhooks/jira", content=b"{}", headers={"X-Hub-Signature": "sha256=0"}).status_code == 429
+
+
+def test_with_trusted_proxy_headers_each_real_client_has_its_own_count(c, monkeypatch):
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+    monkeypatch.setattr(settings, "AUTH_MAX_FAILURES", 3)
+    bad = {"X-API-Key": "guess", "X-Forwarded-For": "203.0.113.7"}
+    for _ in range(3):
+        c.get("/api/v1/test-runs", headers=bad)
+    assert c.get("/api/v1/test-runs", headers=bad).status_code == 429                       # that client is locked out
+    assert c.get("/api/v1/test-runs", headers={**H, "X-Forwarded-For": "198.51.100.9"}).status_code == 200  # another is not
+    forged = {"X-API-Key": "guess", "X-Forwarded-For": "1.2.3.4, 203.0.113.50"}  # a forged first entry does not choose the address
+    for _ in range(3):
+        c.get("/api/v1/test-runs", headers=forged)
+    assert c.get("/api/v1/test-runs", headers={**H, "X-Forwarded-For": "203.0.113.50"}).status_code == 429

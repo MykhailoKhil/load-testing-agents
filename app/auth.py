@@ -20,9 +20,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from app.config import settings
+from app.throttle import THROTTLE, client_ip
 
 ROLES = {"viewer", "operator", "approver", "admin"}
 _NAME = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
@@ -73,13 +74,17 @@ KEYS: dict[str, Principal] = load_keys(settings.API_KEYS_FILE)
 _SHARED = Principal("api-key", frozenset({"admin"}), False)
 
 
-def authenticate(x_api_key: str = Header(default="")) -> Principal:
+def authenticate(request: Request, x_api_key: str = Header(default="")) -> Principal:
+    ip = client_ip(request)
+    THROTTLE.check(ip)  # a locked-out address is refused before its key is even looked at
     if KEYS:  # personal keys are on: the shared key no longer works
         principal = KEYS.get(hash_key(x_api_key))
         if principal is None:
+            THROTTLE.failure(ip)
             raise HTTPException(401, "invalid api key")
         return principal
     if not settings.API_KEY or not hmac.compare_digest(x_api_key.encode(), settings.API_KEY.encode()):  # bytes: str would raise on non-ASCII
+        THROTTLE.failure(ip)
         raise HTTPException(401, "invalid api key")
     return _SHARED
 
