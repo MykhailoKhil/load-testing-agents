@@ -217,7 +217,7 @@ Up to about 500 TPS (virtual users) one Locust process is used. Above that the r
 
 ## Load on Kubernetes
 
-`EXECUTION_BACKEND=kubernetes` runs each test as a Job (one pod, the API's own image, plan and credentials in a Secret owned by the Job, non-root and read-only, resource-limited; `deploy/kubernetes/execution-namespace.yaml` adds quota, limits, network policy and RBAC). Cancel deletes the Job; the result and the Locust files come back through the pod log. Verified on a local kind cluster, not on a managed cluster: [docs/HOWTO.md](docs/HOWTO.md) section 6.1.
+`EXECUTION_BACKEND=kubernetes` runs each test as a Job (one pod, the API's own image, plan and credentials in a Secret owned by the Job, non-root and read-only, resource-limited; `deploy/kubernetes/execution-namespace.yaml` adds quota, limits, network policy and RBAC). Cancel deletes the Job; the result and the Locust files come back through the pod log. `deploy/kubernetes/api.yaml` also runs the API itself in the cluster. Verified on a local kind cluster, not on a managed cluster: [docs/HOWTO.md](docs/HOWTO.md) section 6.1.
 
 ## Behind HTTPS
 

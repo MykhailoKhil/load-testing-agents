@@ -1,0 +1,62 @@
+# The API (with its job worker and Jira poller) inside the cluster, launching load tests as Jobs in aipts-exec.
+# Needs: execution-namespace.yaml applied, a PostgreSQL (postgres-dev.yaml for trying it, a managed one for real use),
+# the image pushed where the cluster can pull it, and two objects YOU create (they hold secrets and your targets):
+#   kubectl -n aipts create secret generic aipts-env --from-env-file=.env.k8s       # API_KEY, DATABASE_URL, LLM and Jira settings...
+#   kubectl -n aipts create configmap aipts-config --from-file=targets.json=config/targets.json
+# (put USERS CSVs and OpenAPI files in the same ConfigMap; the targets file refers to them as /srv/config/<file>)
+# Apply with the image name filled in:
+#   sed "s|IMAGE_PLACEHOLDER|registry.example.com/aipts:TAG|g" deploy/kubernetes/api.yaml | kubectl apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aipts
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aipts-api, namespace: aipts}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: aipts-api, namespace: aipts}
+spec:
+  replicas: 1                      # one: the job queue and poller assume a single worker process
+  strategy: {type: Recreate}       # never two at once, not even during an upgrade
+  selector: {matchLabels: {app: aipts-api}}
+  template:
+    metadata: {labels: {app: aipts-api}}
+    spec:
+      serviceAccountName: aipts-api
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: IMAGE_PLACEHOLDER
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          envFrom: [{secretRef: {name: aipts-env}}]
+          env:
+            - {name: EXECUTION_BACKEND, value: kubernetes}
+            - {name: K8S_NAMESPACE, value: aipts-exec}
+            - {name: K8S_IMAGE, value: IMAGE_PLACEHOLDER}        # the pods run the same image
+            - {name: TARGETS_FILE, value: /srv/config/targets.json}
+          readinessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 20, failureThreshold: 6}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /srv/config, readOnly: true}
+            - {name: artifacts, mountPath: /srv/artifacts}        # emptyDir: lost on restart; use a PersistentVolumeClaim to keep them
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: aipts-config}}
+        - {name: artifacts, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: aipts-api, namespace: aipts}
+spec:
+  selector: {app: aipts-api}
+  ports: [{port: 8000, targetPort: 8000}]       # ClusterIP: reach it with an Ingress that terminates TLS, or kubectl port-forward

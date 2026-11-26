@@ -56,3 +56,5 @@ K8S_KUBECONFIG = os.getenv("K8S_KUBECONFIG", "")                     # empty: in
 K8S_CONTEXT = os.getenv("K8S_CONTEXT", "")
 K8S_CPU = os.getenv("K8S_CPU", "2")                                  # CPU limit of the pod: whole cores, it caps the Locust processes
 K8S_MEMORY = os.getenv("K8S_MEMORY", "2Gi")
+# On startup wait this long for the database to accept connections (it may still be starting).
+DB_WAIT_SECONDS = int(os.getenv("DB_WAIT_SECONDS", "60"))

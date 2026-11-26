@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 from alembic import command
@@ -31,7 +32,22 @@ def migrate(eng=None) -> None:
     command.upgrade(cfg, "head")
 
 
+def wait_for_db(seconds: int | None = None, sleep=time.sleep, clock=time.monotonic) -> None:
+    """Postgres may not be up yet (Kubernetes starts pods in any order): retry instead of crashing into a restart loop."""
+    deadline = clock() + (settings.DB_WAIT_SECONDS if seconds is None else seconds)
+    while True:
+        try:
+            with engine.connect():
+                return
+        except Exception:
+            if clock() > deadline:
+                raise
+            sleep(2)
+
+
 def init_db() -> None:
+    if engine.dialect.name != "sqlite":
+        wait_for_db()
     if engine.dialect.name == "sqlite":  # dev and tests: throwaway databases, no migration history needed
         Base.metadata.create_all(engine)
     else:

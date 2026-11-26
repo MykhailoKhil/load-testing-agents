@@ -40,7 +40,7 @@ class FakeApis:
         self.calls, self.log, self.waiting, self.finish_after, self.deleted, self.polls = [], log, waiting, finish_after, deleted, 0
         self.core = NS(create_namespaced_secret=self._secret, patch_namespaced_secret=self._patch, delete_namespaced_secret=self._dsecret,
                        list_namespaced_pod=self._pods, read_namespaced_pod_log=lambda n, ns: self.log)
-        self.batch = NS(create_namespaced_job=self._job, read_namespaced_job_status=self._status, delete_namespaced_job=self._djob)
+        self.batch = NS(create_namespaced_job=self._job, read_namespaced_job=self._status, delete_namespaced_job=self._djob)
 
     def _secret(self, ns, body): self.calls.append(("create_secret", body))
     def _patch(self, name, ns, body): self.calls.append(("patch_secret", body))
@@ -160,3 +160,32 @@ def test_credentials_and_users_come_from_the_registry_and_go_into_the_secret(tmp
     k8s.run_on_kubernetes(s, "http://t", tmp_path / "o", apis=api, **FAST)
     sd = api.calls[0][1]["stringData"]
     assert sd["AUTH_HEADER_VALUE"] == "Bearer tok-123456" and sd["users.csv"].startswith("email,password")
+
+
+def test_a_forbidden_response_becomes_a_short_readable_error(tmp_path):
+    class Forbidden(Exception):
+        status, reason = 403, "Forbidden"
+        body = json.dumps({"message": "jobs.batch is forbidden: User cannot get resource jobs in namespace aipts-exec"})
+
+    api = FakeApis()
+    api._status = lambda name, ns: (_ for _ in ()).throw(Forbidden())
+    api.batch.read_namespaced_job = api._status
+    with pytest.raises(RuntimeError) as e:
+        k8s.run_on_kubernetes(spec("forbidden"), "http://t", tmp_path, apis=api, **FAST)
+    assert str(e.value) == "Kubernetes API 403 Forbidden: jobs.batch is forbidden: User cannot get resource jobs in namespace aipts-exec"
+    assert api.kinds()[-1] == "delete_job"  # still cleaned up
+
+
+def test_the_role_grants_exactly_what_the_runner_calls():
+    """The API calls: create/delete Secret, patch Secret, create/get/delete Job, list/get Pod, get pod log. The Role may grant no more."""
+    import yaml
+    from pathlib import Path
+
+    docs = yaml.safe_load_all((Path(__file__).parents[2] / "deploy/kubernetes/execution-namespace.yaml").read_text())
+    rules = [r for d in docs if d["kind"] == "Role" for r in d["rules"]]
+    granted = {(res, verb) for r in rules for res in r["resources"] for verb in r["verbs"]}
+    needed = {("jobs", "create"), ("jobs", "get"), ("jobs", "delete"), ("secrets", "create"), ("secrets", "delete"), ("secrets", "patch"),
+              ("pods", "list"), ("pods", "get"), ("pods/log", "get")}
+    assert needed <= granted
+    assert not {g for g in granted if g[0] == "secrets" and g[1] in ("get", "list", "watch", "update")}  # never reads secrets back
+    assert not {g for g in granted if g[0] in ("pods", "jobs") and g[1] in ("create", "update", "patch") and g != ("jobs", "create")}

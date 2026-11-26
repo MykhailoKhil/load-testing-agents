@@ -1,0 +1,38 @@
+# PostgreSQL for TRYING the platform in a cluster. One pod, one volume, no backups, no replication: for real use take a managed database
+# and put its URL in aipts-env as DATABASE_URL. Needs a Secret holding the password:
+#   kubectl -n aipts create secret generic aipts-postgres --from-literal=password="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: aipts-postgres, namespace: aipts}
+spec:
+  serviceName: aipts-postgres
+  replicas: 1
+  selector: {matchLabels: {app: aipts-postgres}}
+  template:
+    metadata: {labels: {app: aipts-postgres}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 999, fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports: [{containerPort: 5432}]
+          env:
+            - {name: POSTGRES_USER, value: aipts}
+            - {name: POSTGRES_DB, value: aipts}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: aipts-postgres, key: password}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          readinessProbe: {exec: {command: ["pg_isready", "-U", "aipts"]}, periodSeconds: 5}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}, {name: run, mountPath: /var/run/postgresql}]
+      volumes: [{name: run, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 5Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: aipts-postgres, namespace: aipts}
+spec:
+  clusterIP: None
+  selector: {app: aipts-postgres}
+  ports: [{port: 5432}]

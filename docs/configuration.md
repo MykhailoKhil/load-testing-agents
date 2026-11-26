@@ -15,6 +15,7 @@ Docker Compose loads an optional git-ignored `.env`; locally run `set -a; . ./.e
 | `REQUIRE_TWO_PERSON_APPROVAL` | unset | `1`: the execution must be approved by someone other than who approved the plan |
 | `JIRA_WEBHOOK_SECRET` | empty | HMAC secret of the Jira webhook (`X-Hub-Signature`). Empty rejects every webhook |
 | `GIT_SHA` | asked of git | Version of the platform written into each run's `metadata.json` (the Docker image sets it at build time) |
+| `DB_WAIT_SECONDS` | `60` | On startup, how long to wait for the database to accept connections before giving up |
 | `ARTIFACTS_DIR` | `artifacts` | Where Locust CSV/HTML/logs and `report.md` are written |
 | `APPROVAL_TTL_SECONDS` | `86400` | How long a plan or execution approval stays valid |
 | `MAX_PARALLEL_RUNS` | `1` | Tests running at the same time |

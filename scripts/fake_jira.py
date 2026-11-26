@@ -1,4 +1,4 @@
-"""Send a signed fake Jira webhook. Usage: JIRA_WEBHOOK_SECRET=s python scripts/fake_jira.py [KEY]"""
+"""Send a signed fake Jira webhook. Usage: JIRA_WEBHOOK_SECRET=s [AIPTS_URL=http://host:8000] python scripts/fake_jira.py [KEY]"""
 import hashlib
 import hmac
 import json
@@ -13,6 +13,6 @@ body = json.dumps({"issue": {"key": key, "fields": {
     "description": "Expected load 1000 TPS. P95 below 300 ms. Service: orders-api.",
 }}}).encode()
 sig = "sha256=" + hmac.new(os.environ["JIRA_WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest()
-req = urllib.request.Request("http://localhost:8000/api/v1/webhooks/jira", body,
+req = urllib.request.Request(os.getenv("AIPTS_URL", "http://localhost:8000").rstrip("/") + "/api/v1/webhooks/jira", body,
                              {"X-Hub-Signature": sig, "Content-Type": "application/json"})
 print(urllib.request.urlopen(req).read().decode())

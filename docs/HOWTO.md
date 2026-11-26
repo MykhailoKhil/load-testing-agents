@@ -280,19 +280,38 @@ by the cluster, and keep the API small. One pod per test (up to `K8S_CPU` cores)
    docker build -t registry.example.com/aipts:$(git rev-parse --short HEAD) . && docker push registry.example.com/aipts:$(git rev-parse --short HEAD)
    ```
    `.env`: `K8S_IMAGE=registry.example.com/aipts:<tag>`. (For a local kind cluster: `kind load docker-image aipts:k8s --name <cluster>` and `K8S_IMAGE=aipts:k8s K8S_IMAGE_PULL_POLICY=Never`.)
-3. **Let the API reach the cluster**: `K8S_KUBECONFIG=/srv/config/kubeconfig` (a kubeconfig whose user may do what the `aipts-api` Role allows in that namespace only:
-   create/get/list/delete Jobs, create/delete/patch Secrets, list/get pods, read pod logs), or run the API inside the cluster as the `aipts-api` ServiceAccount (the Deployment for that is not included).
-4. **Switch it on**: `EXECUTION_BACKEND=kubernetes`, and `K8S_CPU` / `K8S_MEMORY` for the pod (CPU in whole cores; the pod's Locust processes are capped by it).
+3. **Where the API runs.**
+   - *Outside the cluster* (Docker Compose, as in the rest of this guide): `K8S_KUBECONFIG=/srv/config/kubeconfig`, a kubeconfig whose user may do only what the
+     `aipts-api` Role in `deploy/kubernetes/execution-namespace.yaml` allows in that namespace (create/get/list/delete Jobs, create/delete/patch Secrets, list/get pods, read pod logs).
+   - *Inside the cluster* (`deploy/kubernetes/api.yaml`): the API runs as ServiceAccount `aipts-api` in namespace `aipts` and reaches the cluster with its own token
+     (leave `K8S_KUBECONFIG` empty). One replica (the queue and the poller assume one), restart strategy `Recreate`, non-root, read-only root filesystem. Steps:
+     ```bash
+     kubectl create namespace aipts
+     # a database: a managed one (put its URL in .env.k8s as DATABASE_URL), or for trying it:
+     kubectl -n aipts create secret generic aipts-postgres --from-literal=password="$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+     kubectl apply -f deploy/kubernetes/postgres-dev.yaml
+     # your settings and targets (.env.k8s: API_KEY, JIRA_WEBHOOK_SECRET, DATABASE_URL=postgresql+psycopg://aipts:<password>@aipts-postgres:5432/aipts, LLM and Jira variables)
+     kubectl -n aipts create secret generic aipts-env --from-env-file=.env.k8s
+     kubectl -n aipts create configmap aipts-config --from-file=targets.json=config/targets.json   # add user CSVs and OpenAPI files with more --from-file
+     sed "s|IMAGE_PLACEHOLDER|registry.example.com/aipts:TAG|g" deploy/kubernetes/api.yaml | kubectl apply -f -
+     kubectl -n aipts rollout status deployment/aipts-api
+     kubectl -n aipts port-forward svc/aipts-api 8000:8000      # or an Ingress with TLS in front of the Service
+     ```
+     In the targets file `max_workers` must be at least what your plans ask for (a plan above it fails planning with `workers exceed N`), and `base_url` must resolve **inside the cluster**.
+4. **Switch it on** (already set in `api.yaml`; for the Compose API put it in `.env`): `EXECUTION_BACKEND=kubernetes`, and `K8S_CPU` / `K8S_MEMORY` for the pod (CPU in whole cores; they cap the pod's Locust processes).
 5. **The target must be reachable from the pod**, not from the API host: use an address that resolves inside the cluster (`base_url` in the targets file).
 6. Everything else is unchanged: approvals, `start`, `cancel`, reports, artifacts. What differs: the test runs in a Job named `aipts-<run id>-<hash>`;
    the plan, the target credential and the test-user CSV are in a Secret that belongs to the Job (deleted with it, never in the Job spec);
    the pod runs as non-root with a read-only filesystem, no capabilities and no Kubernetes API token; the Job has a deadline (plan length + 3 minutes), no retries, and
    a 10-minute TTL so the cluster cleans up by itself; `cancel` deletes the Job. The pod log and the Locust files come back into `artifacts/<run id>/`.
 
-**Verified** on a local kind cluster (Docker Desktop on macOS): a full run (webhook, plan, approvals, Job, result `PASSED`, 260 requests, artifacts and `metadata.json`
-back, the namespace empty afterwards), a cancel (status `cancelled`, the pod removed), a pod reaching a service on the host, and the restricted pod-security level accepting the pod.
-**Not verified:** a real managed cluster, pulling from a registry, an API running inside the cluster with the ServiceAccount, `NetworkPolicy` enforcement (kind's network
-plugin does not enforce it), and pod-to-target reachability beyond that one case.
+**Verified** on a local kind cluster (Docker Desktop on macOS), twice: with the API outside (kubeconfig) and **with the API itself running in the cluster** from `api.yaml`
+and `postgres-dev.yaml` (webhook, plan, approvals, a Job created by the API pod's own ServiceAccount, result `PASSED` with 260 requests, artifacts and `metadata.json` back, the
+exec namespace empty afterwards); a cancel (status `cancelled`, the pod removed); a pod reaching a service on the host; the restricted pod-security level accepting both
+the API and the test pods; the Role checked verb by verb (it can create/patch/delete Secrets and create/get/list/delete Jobs, it cannot read Secrets back or create pods).
+The in-cluster run found a missing permission (`jobs/status`): the runner now reads the Job itself, so the Role stays plain `jobs`.
+**Not verified:** a real managed cluster, pulling from a registry, an Ingress with TLS, `NetworkPolicy` enforcement (kind's network plugin does not enforce it), persistent artifacts
+(the manifest uses an `emptyDir`), a database that is slow to start (the API now waits up to `DB_WAIT_SECONDS`; unit-tested, not seen in the cluster), and pod-to-target reachability beyond that one case.
 
 ## 7. Use it: from a Jira issue to a report
 

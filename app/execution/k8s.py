@@ -136,6 +136,16 @@ def _waiting_problem(apis, name) -> str | None:
     return None
 
 
+def api_error(e: Exception) -> RuntimeError:
+    """A short message from a Kubernetes ApiException (its default text carries every response header)."""
+    status, reason, body = getattr(e, "status", None), getattr(e, "reason", None), getattr(e, "body", None)
+    try:
+        detail = json.loads(body).get("message", "") if body else ""
+    except (ValueError, AttributeError):
+        detail = str(body or "")[:300]
+    return RuntimeError(f"Kubernetes API {status} {reason}: {detail}".strip())
+
+
 def stop_job(run_id: str, apis=None) -> bool:
     """Cancel: delete the Job (its pod is stopped and removed). True if there was a job of this run."""
     name = ACTIVE.get(run_id)
@@ -158,25 +168,28 @@ def run_on_kubernetes(spec: TestRunSpec, base_url: str, out_dir: Path, *, apis=N
     secret, job = build_manifests(spec, base_url, name, auth, users_csv, users[1] if users else 0)
     ns = settings.K8S_NAMESPACE
     duration = sum(s.duration_seconds for s in spec.stages)
-    apis.core.create_namespaced_secret(ns, secret)
+    try:
+        apis.core.create_namespaced_secret(ns, secret)
+    except Exception as e:
+        raise (api_error(e) if hasattr(e, "status") else e) from e
     try:
         created = apis.batch.create_namespaced_job(ns, job)
         # the Secret belongs to the Job: deleting the Job (cancel, TTL) deletes it too
         apis.core.patch_namespaced_secret(name, ns, {"metadata": {"ownerReferences": [{
             "apiVersion": "batch/v1", "kind": "Job", "name": name, "uid": created.metadata.uid}]}})
-    except Exception:
+    except Exception as e:
         apis.core.delete_namespaced_secret(name, ns)
-        raise
+        raise (api_error(e) if hasattr(e, "status") else e) from e
     ACTIVE[spec.run_id] = name
     try:
         deadline = clock() + duration + 240
         while True:
             try:
-                st = apis.batch.read_namespaced_job_status(name, ns).status
+                st = apis.batch.read_namespaced_job(name, ns).status  # not jobs/status: keeps the Role to plain "jobs"
             except Exception as e:
                 if getattr(e, "status", None) == 404:
                     raise RuntimeError("the Kubernetes job was deleted before it finished (cancelled)") from e
-                raise
+                raise (api_error(e) if hasattr(e, "status") else e) from e
             if st.succeeded or st.failed:
                 break
             if (problem := _waiting_problem(apis, name)):
