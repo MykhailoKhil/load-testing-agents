@@ -135,9 +135,9 @@ Services live in a JSON file, not in code: copy `config/targets.example.json`, s
 
 Operator endpoints: `GET /api/v1/test-runs` (newest first, `?status=`, `?limit=`), `GET /api/v1/test-runs/{id}/audit`, `GET /api/v1/jobs` (queue counts and recent failures), `GET /api/v1/targets` (limits, never secrets).
 
-## Documentation still to write
+## Start here
 
-The step-by-step deployment and usage guide (`docs/HOWTO.md`) is the first open item in [TASKS.md](TASKS.md). Until it exists, the sections below, [docs/configuration.md](docs/configuration.md) and [SECURITY.md](SECURITY.md) are the reference.
+**[docs/HOWTO.md](docs/HOWTO.md)**: step-by-step deployment and usage, from a 10-minute demo to a server with Docker Compose, Jira and a first real test. Reference: [docs/configuration.md](docs/configuration.md), [SECURITY.md](SECURITY.md). The sections below describe how each part works.
 
 ## Scope for now
 

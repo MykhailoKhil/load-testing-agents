@@ -195,6 +195,10 @@ This starts the API (with its worker and the Jira poller) and PostgreSQL 16. It 
 generated on this server, one Locust process per CPU core at most (about 500 TPS per core), so size the machine for the
 peak you will plan, and keep it close to the target. Distributed load across machines is not built.
 
+> **Verified on:** a clean clone on macOS with Docker Desktop (build, start, health, CLI, backup, restore, the secret guard).
+> **Not run on a Linux server**: the same files are used, and an `artifacts` named volume was chosen so the non-root container
+> can write on Linux, but do the first deploy with the checks in step 3 and tell us what differs.
+
 1. **Prepare the server** (Linux with Docker and the Compose plugin; 2+ cores, 4+ GB). Do not run it on the machine of the
    system under test.
 2. **Get the code and configure**

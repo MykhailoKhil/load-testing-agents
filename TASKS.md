@@ -8,16 +8,7 @@ First success criterion (met locally and on a real Jira Cloud site): one Jira ta
 Everything below runs locally and is covered by tests (262) and CI. What follows is what stands between this and use by other people on a real system.
 
 ### Must do first
-- [ ] **Detailed HOWTO with step-by-step deployment and usage** (`docs/HOWTO.md`, linked from the README). It must be written from what was actually run, in this order, each step with the command, the expected output and what to do if it differs:
-  1. What it is and what it needs: Python, Docker, Postgres, an LLM (OpenAI-compatible gateway or Anthropic), optional Prometheus, Jira.
-  2. Local quick start in 10 minutes (the demo: `./scripts/demo.sh`, `./scripts/demo.sh scenario`) so a newcomer sees it work before configuring anything.
-  3. Configure for a real service, one by one: `.env` (secrets, never committed), the targets file, test users CSV, OpenAPI document, auth for the target, sandbox flag, limits. With a worked example for one real API.
-  4. People and keys: personal API keys, roles, two-person rule (`python -m app.auth new-key`).
-  5. Jira setup: API token, the `performance-test` label, polling (laptop) versus webhook (public URL or tunnel), what the comments look like.
-  6. Deploy with Docker Compose on a server: Postgres, volumes, secrets, `GIT_SHA`, migrations on start, reverse proxy with TLS and rate limits, backups, upgrading, rollback.
-  7. Using it end to end: write the Jira issue (what to put in it so planning works, examples of good and bad issues), read the plan and the review, approve, start, watch, cancel, read the report, set a baseline, compare runs.
-  8. Operating it: the CLI and API endpoints, `/metrics` and alerts to set, queue health, artifacts and retention, cleaning old runs.
-  9. Troubleshooting table (symptom, cause, fix) built from the failures met so far, and a security checklist from `SECURITY.md`.
+- [x] **Detailed HOWTO with step-by-step deployment and usage** (`docs/HOWTO.md`, linked from the README): demo, configuration of a real service, keys and roles, Jira, Docker Compose deployment (backup, restore, upgrade, rollback), a worked Jira issue, reading a report, operations, troubleshooting table, security checklist. Commands were run on a clean clone; the demo, Compose start, backup/restore and the placeholder-secret guard are verified. **Still to verify and then update the HOWTO:** a Linux server (only Docker Desktop on macOS was used), a real Jira webhook, the Caddy/nginx proxy examples, the Prometheus alert and scrape-header examples, Confluence, the Anthropic provider. Later: a Ukrainian version.
 - [ ] Pin dependencies (lock file) and scan them (`pip-audit` or Dependabot) in CI.
 - [ ] Put it behind HTTPS with rate limiting and failed-login throttling (document an nginx/Caddy setup and test it).
 - [ ] First run on a **real staging service** (real auth, real data shape, real limits) and write down what was wrong, then calibrate the thresholds that are guesses today (throttling, saturation, regression, plan review, breakpoint windows).
