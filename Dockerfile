@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /srv
-COPY pyproject.toml .
-RUN pip install --no-cache-dir .
+# Exact versions with hashes (regenerate with scripts/lock.sh): the image is the same every time it is built.
+COPY requirements.lock .
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY app ./app
 ARG GIT_SHA=unknown
 ENV GIT_SHA=$GIT_SHA

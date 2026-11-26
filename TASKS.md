@@ -9,7 +9,7 @@ Everything below runs locally and is covered by tests (262) and CI. What follows
 
 ### Must do first
 - [x] **Detailed HOWTO with step-by-step deployment and usage** (`docs/HOWTO.md`, linked from the README): demo, configuration of a real service, keys and roles, Jira, Docker Compose deployment (backup, restore, upgrade, rollback), a worked Jira issue, reading a report, operations, troubleshooting table, security checklist. Commands were run on a clean clone; the demo, Compose start, backup/restore and the placeholder-secret guard are verified. **Still to verify and then update the HOWTO:** a Linux server (only Docker Desktop on macOS was used), a real Jira webhook, the Caddy/nginx proxy examples, the Prometheus alert and scrape-header examples, Confluence, the Anthropic provider. Later: a Ukrainian version.
-- [ ] Pin dependencies (lock file) and scan them (`pip-audit` or Dependabot) in CI.
+- [x] Dependencies pinned with hashes (`requirements*.lock`, `scripts/lock.sh`), image and CI install only from them, weekly `pip-audit` workflow, Dependabot for Actions and Docker, a CI job that builds and starts the image. Open: pin Actions by commit and the base image by digest, auto-update Python packages.
 - [ ] Put it behind HTTPS with rate limiting and failed-login throttling (document an nginx/Caddy setup and test it).
 - [ ] First run on a **real staging service** (real auth, real data shape, real limits) and write down what was wrong, then calibrate the thresholds that are guesses today (throttling, saturation, regression, plan review, breakpoint windows).
 

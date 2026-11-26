@@ -366,6 +366,9 @@ Jira webhook can be simulated with a signed request (`scripts/fake_jira.py`). Fo
 **Adding a service**: add an entry to the targets file, restart, check `python -m app.cli targets`.
 **Rotating a person's key**: `python -m app.auth new-key`, replace the entry, restart. There is no key expiry yet.
 **Rotating the Jira token**: create a new one (section 5), update `.env`, `docker compose up -d`.
+**Updating dependencies**: change `pyproject.toml`, run `./scripts/lock.sh` (needs Docker; it resolves with Python 3.12 on Linux like CI
+and the image), run the tests, commit the two `requirements*.lock` files. A test fails if a dependency is not locked. The
+weekly *Dependency audit* workflow reports known vulnerabilities in the locked versions: when it fails, update that package and re-lock.
 **After changing a prompt or model**: run `python -m app.evals` and compare with the last result.
 
 ## 9. Troubleshooting

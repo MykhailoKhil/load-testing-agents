@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+# Python dependencies are locked with scripts/lock.sh (pip-compile from pyproject.toml, which Dependabot cannot drive);
+# the weekly "Dependency audit" workflow reports known vulnerabilities in the locked versions.

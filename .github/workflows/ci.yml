@@ -18,7 +18,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+          cache-dependency-path: requirements-dev.lock
+      # Exact, hash-checked versions (scripts/lock.sh regenerates them): a new release of a dependency cannot break or poison CI.
+      - run: pip install --require-hashes -r requirements-dev.lock
       # Tests use SQLite, a fake LLM, mocked Jira/Prometheus and a local Locust run: no secrets, no network, no cloud.
       - run: python -m pytest -q
+
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t aipts:ci .
+      - name: the image starts and answers
+        run: |
+          docker run --rm -e DATABASE_URL=sqlite:////tmp/x.db -e API_KEY=a-real-looking-key-0123456789 -d --name aipts -p 8000:8000 aipts:ci
+          for i in $(seq 20); do curl -fs localhost:8000/healthz && break; sleep 1; done
+          curl -fs localhost:8000/healthz
+          docker rm -f aipts
+          echo "an API_KEY that is still the example value must stop a shared (Postgres) server:"
+          ! docker run --rm -e DATABASE_URL=postgresql+psycopg://u:pw@127.0.0.1:1/x -e API_KEY=change-me-long-random-string aipts:ci 2>&1 | tee /dev/stderr | grep -q "Uvicorn running"

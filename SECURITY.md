@@ -22,7 +22,11 @@ What protects a real system from this platform, and what does not. Checked by te
 | Library errors quote credentials (an OpenAI 401 repeats part of the key) and were stored and posted to Jira | `app/redact.py`: known secret values and common credential shapes replaced in errors and Jira comments |
 
 ## Not done (be aware)
-- **Dependencies are not pinned or scanned.** `pip install` takes the latest. Add a lock file and `pip-audit` in CI.
+- **Dependencies are pinned and audited, with gaps.** `requirements.lock` / `requirements-dev.lock` hold exact versions with hashes
+  (regenerate with `scripts/lock.sh`); the Docker image and CI install only from them (`--require-hashes`), and a weekly
+  workflow runs `pip-audit` on them (no known vulnerabilities at the last run). Gaps: the locks are for Python 3.12 on Linux
+  (a local `pip install -e ".[dev]"` is unpinned), GitHub Actions are pinned by tag not by commit, the base image is pinned by tag
+  not by digest, and Python packages are not auto-updated (Dependabot cannot drive `pip-compile` from `pyproject.toml`).
 - **No rate limiting or lockout** on failed API keys; put the API behind a reverse proxy with limits.
 - **TLS is not terminated here.** Run behind HTTPS; keys travel in a header.
 - **The webhook has no replay protection** beyond one run per Jira issue (a replay is a no-op).

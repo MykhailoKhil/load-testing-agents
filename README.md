@@ -215,6 +215,10 @@ By default the model is **closed**: N virtual users, each paced at one scenario 
 
 Up to about 500 TPS (virtual users) one Locust process is used. Above that the runner starts a Locust master plus worker processes on this machine: `ceil(peak TPS / 500)`, at most `plan.workers` and at most one per CPU core (so a laptop with 8 cores can drive roughly 4000 virtual users; the target and your network are usually the limit before that). Test accounts are split between workers, so no two workers share an account. Cancel and `/stop-all` end the master and every worker. If the peak needs more processes than the machine allows, the report says so ("Not enough generator processes on this machine") and the peak was probably not reached. Truly large peaks (the 50k TPS idea) need several machines: distributed workers on Kubernetes, not built.
 
+## Reproducible installs
+
+`pip install -e ".[dev]"` is fine for trying things out. CI and the Docker image install only from `requirements.lock` / `requirements-dev.lock` (exact versions with hashes, Python 3.12 on Linux: `pip install --require-hashes -r requirements-dev.lock`). Regenerate them with `./scripts/lock.sh` after changing `pyproject.toml`. The full suite passes on the locked versions, and `pip-audit` found no known vulnerabilities in them; a weekly workflow keeps checking.
+
 ## Is the generator the bottleneck?
 
 Locust runs as one process here, so during every run the platform samples its CPU once a second (`result.generator`, percent of one core). An average of 85% or more raises a high finding ("Load generator saturated"), puts a warning at the top of the report, and means the numbers are a lower bound for what the target can do. A second finding, "Virtual users cannot keep the planned rate", fires when one scenario iteration takes longer than the 1000 ms a virtual user is paced at (login excluded), because then the planned TPS was never applied. Not measured: the generator's network, or a saturated machine that is also running other things.
