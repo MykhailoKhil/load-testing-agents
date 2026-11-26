@@ -12,7 +12,7 @@ from app.config import settings
 from app.db.models import AuditLog, Job, TestRun
 from app.execution.policy import TARGETS
 from app.monitoring.prometheus import PrometheusClient
-from app.analysis.review import review_plan, summarize
+from app.analysis.review import review_plan
 from app.services.context import confluence_context
 from app.redact import redact_json, safe_error
 from app.services.metadata import build_metadata

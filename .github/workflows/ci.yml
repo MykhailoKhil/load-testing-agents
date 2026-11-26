@@ -9,6 +9,17 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Pyflakes + bugbear only (unused imports, undefined names, loop-variable bugs). Not part of the runtime image or lock files.
+      - run: pip install ruff==0.17.6 && ruff check app tests scripts
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15

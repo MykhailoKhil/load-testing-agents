@@ -31,7 +31,7 @@ def redact(text: str) -> str:
     for secret in _known_secrets():
         text = text.replace(secret, "[redacted]")
     for p in _PATTERNS:
-        text = p.sub(lambda m: (m.group(1) + m.group(2) + "[redacted]") if p.groups >= 2 else "[redacted]", text)
+        text = p.sub(lambda m, p=p: (m.group(1) + m.group(2) + "[redacted]") if p.groups >= 2 else "[redacted]", text)
     return text
 
 

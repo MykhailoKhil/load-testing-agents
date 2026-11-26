@@ -1,4 +1,3 @@
-import re
 
 from app.config import settings
 from app.integrations.confluence.client import ConfluenceClient, page_ids

@@ -27,3 +27,10 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.ruff.lint]
+select = ["F", "B"]
+ignore = ["B008", "B904", "B905"]  # B008: FastAPI Depends(); B904/B905: style, not bugs
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["F811", "F401"]  # pytest fixtures are imported and re-declared as arguments

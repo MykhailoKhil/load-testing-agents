@@ -19,7 +19,7 @@ Everything below runs locally and is covered by tests (299) and CI. What follows
 - [ ] Jira: a real webhook (needs a public URL), issue status transitions, update one comment in place instead of adding new ones, Confluence check on a site that has it, publishing the report to Confluence.
 - [ ] Real evaluation set: 30-50 cases from real Jira issues, RCA accuracy, run it in CI against a model with a pass-rate gate.
 - [ ] RCA that queries metrics itself (whitelisted tools), database and connection-pool metrics, a separate findings table and the remaining tables (`services`, `agent_runs`, `test_artifacts`...).
-- [ ] CI: lint, type check, container build and scan, publish the image.
+- [~] CI: lint done (ruff: pyflakes + bugbear, CI job `lint`), container build done. Open: type check, image scan, publish the image.
 - [ ] Reliability: retry of failed runs, auto-abort on live error-rate or resource thresholds, leases for several workers, alert rules and a dashboard for the platform's own metrics.
 - [ ] Auth: SSO, key expiry and rotation, per-service permissions, an audit entry for every agent step, rate limiting in the app.
 - [ ] Load shapes and scenarios: OAuth refresh, 2FA, request signing, branching and weighted scenarios, YAML OpenAPI, data files for more than accounts, multi-machine workers.
@@ -30,7 +30,7 @@ Everything below runs locally and is covered by tests (299) and CI. What follows
 - [ ] The Atlassian API token `aipts-local` expires on 2027-02-23: rotate it; decide where long-lived secrets will live (a vault) instead of `.env`.
 - [ ] Retention: how long to keep artifacts and runs, and a clean-up command.
 - [ ] Backups and restore test for the database.
-- [ ] Repo hygiene: `CONTRIBUTING`, a Makefile (`make test`, `make demo`), pre-commit, a lock file.
+- [~] Repo hygiene: Makefile (`make test`, `make lint`, `make demo`) and lock files done. Open: `CONTRIBUTING`, pre-commit.
 - [ ] Later: Performance Knowledge Base (past findings feed the analyst), separate execution cluster.
 
 ## Phase 1 - Foundation (week 1)
