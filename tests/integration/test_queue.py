@@ -164,3 +164,36 @@ def test_planning_without_an_llm_key_fails_the_run_not_the_request(c, monkeypatc
     jobs.drain(llm_factory=lambda: NoKey())
     run = c.get("/api/v1/test-runs/perf-PERF-1", headers=H).json()
     assert run["status"] == "failed" and "OPENAI_API_KEY" in run["error"]
+
+
+def test_the_worker_uses_the_configured_execution_backend_not_just_the_api_route(c, monkeypatch):
+    """Regression: in thread/external worker mode the runner chosen by the route was ignored, so EXECUTION_BACKEND=kubernetes
+    quietly ran Locust on the API host. Found by running the whole platform against a real cluster."""
+    from app.execution import k8s
+    from tests.integration.test_api import SPEC, WHO, fake_runner
+
+    external(monkeypatch)
+    monkeypatch.setattr(settings, "EXECUTION_BACKEND", "kubernetes")
+    used = []
+    monkeypatch.setattr(k8s, "run_on_kubernetes", lambda spec, base_url, out_dir: used.append("k8s") or fake_runner(spec, base_url, out_dir))
+    make(c)
+    for step in ("approve-plan", "approve-execution", "start"):
+        c.post(f"/api/v1/test-runs/r1/{step}", json=WHO, headers=H)
+    assert jobs.drain() == 1  # no runner passed in: the worker has to choose
+    assert used == ["k8s"] and status(c, "r1") == "finished"
+
+
+def test_the_backend_choice_and_stop_follow_the_setting(monkeypatch):
+    from app.execution import k8s, locust, runner
+
+    monkeypatch.setattr(settings, "EXECUTION_BACKEND", "local")
+    assert runner.select_runner() is runner.run_locust
+    calls = []
+    monkeypatch.setattr(locust, "stop", lambda rid: calls.append(("local", rid)) or True)
+    monkeypatch.setattr(runner, "stop_local", locust.stop)
+    monkeypatch.setattr(k8s, "stop_job", lambda rid: calls.append(("k8s", rid)) or True)
+    runner.stop("a")
+    monkeypatch.setattr(settings, "EXECUTION_BACKEND", "kubernetes")
+    assert runner.select_runner() is k8s.run_on_kubernetes
+    runner.stop("b")
+    assert calls == [("local", "a"), ("k8s", "b")]

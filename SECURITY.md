@@ -37,4 +37,6 @@ What protects a real system from this platform, and what does not. Checked by te
 - **Test accounts only.** The platform cannot tell a test account from a real customer in your users CSV.
 - `prod` targets are refused; there is no separate production approval policy yet.
 - Secrets live in environment variables and the git-ignored `.env`; there is no vault integration.
-- The Locust process shares the host with the API (no container/namespace isolation yet).
+- With `EXECUTION_BACKEND=local` the Locust process shares the host with the API. With `kubernetes` each test is a pod: non-root, read-only filesystem,
+  no capabilities, no API token, resource limits, a Secret owned by the Job, a quota and a NetworkPolicy in its namespace (the policy is enforced only if
+  the cluster's network plugin enforces them; not checked on kind). The API's kubeconfig needs only the `aipts-api` Role; a broader one is a risk.

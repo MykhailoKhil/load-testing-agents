@@ -47,3 +47,12 @@ AUTH_LOCKOUT_SECONDS = int(os.getenv("AUTH_LOCKOUT_SECONDS", "600"))
 # "1" only when the API sits behind YOUR reverse proxy that sets X-Forwarded-For to the real client address
 # (deploy/nginx does). Never set it when the API is reachable directly: the caller could then pick its own address.
 TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS") == "1"
+# Where load tests run: "local" (Locust processes on the API host) or "kubernetes" (one Job pod per run, see deploy/kubernetes).
+EXECUTION_BACKEND = os.getenv("EXECUTION_BACKEND", "local")
+K8S_NAMESPACE = os.getenv("K8S_NAMESPACE", "aipts-exec")
+K8S_IMAGE = os.getenv("K8S_IMAGE", "aipts:latest")                  # the same image as the API
+K8S_IMAGE_PULL_POLICY = os.getenv("K8S_IMAGE_PULL_POLICY", "IfNotPresent")
+K8S_KUBECONFIG = os.getenv("K8S_KUBECONFIG", "")                     # empty: in-cluster, else the default kubeconfig
+K8S_CONTEXT = os.getenv("K8S_CONTEXT", "")
+K8S_CPU = os.getenv("K8S_CPU", "2")                                  # CPU limit of the pod: whole cores, it caps the Locust processes
+K8S_MEMORY = os.getenv("K8S_MEMORY", "2Gi")

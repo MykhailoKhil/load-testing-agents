@@ -15,7 +15,7 @@ from app.redact import safe_error
 from app.config import settings
 from app.db.models import AuditLog, Job, TestRun
 from app.db.session import SessionLocal
-from app.execution.locust import run_locust
+from app.execution.runner import select_runner
 from app.services.test_run_service import collect_infra, execute_run, plan_run
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def process(claimed, runner=None, llm_factory=None) -> None:
                 run = db.get(TestRun, run_id)
                 skip = run is None or run.status != "running"  # cancelled while it waited in the queue
             if not skip:
-                execute_run(run_id, runner or run_locust, collect_infra, llm_factory or get_llm)
+                execute_run(run_id, runner or select_runner(), collect_infra, llm_factory or get_llm)
         else:
             raise ValueError(f"unknown job kind {kind!r}")
         _finish(job_id, "done")

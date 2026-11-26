@@ -266,6 +266,34 @@ peak you will plan, and keep it close to the target. Distributed load across mac
    `docker compose cp api:/srv/artifacts ./artifacts-copy`. There is no automatic clean-up yet.
 9. **Stop**: `docker compose down` keeps the data; `docker compose down -v` **deletes the database and artifacts**.
 
+### 6.1 Run the load on Kubernetes instead of the API host (optional)
+
+By default the load is generated on the API host. With a cluster you can run each test as its own pod, sized and limited
+by the cluster, and keep the API small. One pod per test (up to `K8S_CPU` cores); several pods for one test are not built.
+
+1. **Prepare the namespace** (quota, limits, network policy, a restricted pod-security level, and a ServiceAccount and Role for an API running inside the cluster):
+   ```bash
+   kubectl apply -f deploy/kubernetes/execution-namespace.yaml
+   ```
+2. **Put the API image where the cluster can pull it** and name it in `.env`:
+   ```bash
+   docker build -t registry.example.com/aipts:$(git rev-parse --short HEAD) . && docker push registry.example.com/aipts:$(git rev-parse --short HEAD)
+   ```
+   `.env`: `K8S_IMAGE=registry.example.com/aipts:<tag>`. (For a local kind cluster: `kind load docker-image aipts:k8s --name <cluster>` and `K8S_IMAGE=aipts:k8s K8S_IMAGE_PULL_POLICY=Never`.)
+3. **Let the API reach the cluster**: `K8S_KUBECONFIG=/srv/config/kubeconfig` (a kubeconfig whose user may do what the `aipts-api` Role allows in that namespace only:
+   create/get/list/delete Jobs, create/delete/patch Secrets, list/get pods, read pod logs), or run the API inside the cluster as the `aipts-api` ServiceAccount (the Deployment for that is not included).
+4. **Switch it on**: `EXECUTION_BACKEND=kubernetes`, and `K8S_CPU` / `K8S_MEMORY` for the pod (CPU in whole cores; the pod's Locust processes are capped by it).
+5. **The target must be reachable from the pod**, not from the API host: use an address that resolves inside the cluster (`base_url` in the targets file).
+6. Everything else is unchanged: approvals, `start`, `cancel`, reports, artifacts. What differs: the test runs in a Job named `aipts-<run id>-<hash>`;
+   the plan, the target credential and the test-user CSV are in a Secret that belongs to the Job (deleted with it, never in the Job spec);
+   the pod runs as non-root with a read-only filesystem, no capabilities and no Kubernetes API token; the Job has a deadline (plan length + 3 minutes), no retries, and
+   a 10-minute TTL so the cluster cleans up by itself; `cancel` deletes the Job. The pod log and the Locust files come back into `artifacts/<run id>/`.
+
+**Verified** on a local kind cluster (Docker Desktop on macOS): a full run (webhook, plan, approvals, Job, result `PASSED`, 260 requests, artifacts and `metadata.json`
+back, the namespace empty afterwards), a cancel (status `cancelled`, the pod removed), a pod reaching a service on the host, and the restricted pod-security level accepting the pod.
+**Not verified:** a real managed cluster, pulling from a registry, an API running inside the cluster with the ServiceAccount, `NetworkPolicy` enforcement (kind's network
+plugin does not enforce it), and pod-to-target reachability beyond that one case.
+
 ## 7. Use it: from a Jira issue to a report
 
 ### 7.1 Write the issue

@@ -68,6 +68,20 @@ The Jira webhook uses its own HMAC secret, not these keys.
 | `JIRA_POLL_JQL` | `labels = "performance-test" AND statusCategory != Done ORDER BY created DESC` | Which issues start a run |
 | `PROMETHEUS_URL` | Infrastructure metrics and time series for each run |
 
+## Where load tests run: local or Kubernetes
+
+`EXECUTION_BACKEND=local` (default) runs Locust processes on the API host. `kubernetes` runs each test as a Job (one pod, the
+same image as the API) in `K8S_NAMESPACE`, see [HOWTO.md](HOWTO.md) section 6.1 and `deploy/kubernetes/`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EXECUTION_BACKEND` | `local` | `local` or `kubernetes` |
+| `K8S_NAMESPACE` | `aipts-exec` | Where the Jobs, Secrets and pods live (apply `deploy/kubernetes/execution-namespace.yaml`) |
+| `K8S_IMAGE` | `aipts:latest` | The image the pod runs: the API's own image, in a registry the cluster can pull |
+| `K8S_IMAGE_PULL_POLICY` | `IfNotPresent` | `Never` for an image loaded into a local kind cluster |
+| `K8S_KUBECONFIG`, `K8S_CONTEXT` | empty | How the API reaches the cluster; empty means in-cluster, else your default kubeconfig |
+| `K8S_CPU`, `K8S_MEMORY` | `2`, `2Gi` | Limits and requests of the pod. Whole cores: they also cap the Locust processes (about 500 TPS each) |
+
 ## Targets: the services a test may hit
 
 Set `TARGETS_FILE` to a JSON file (see `config/targets.example.json`); restart to reload. A bad file stops startup
@@ -99,3 +113,6 @@ Built-in `orders-api` variables, used only without `TARGETS_FILE`: `TARGET_ORDER
 
 `SPEC_JSON` (the approved plan), `AUTH_HEADER_NAME` and `AUTH_HEADER_VALUE` (from the target's secret),
 `USERS_FILE`, `WORKER_COUNT`, `OUT_DIR` (where the open-model counters are written).
+For the Kubernetes pod (`app/execution/job_main.py`): `SPEC_JSON`, `TARGET_BASE_URL`, `AUTH_HEADER_NAME`, `AUTH_HEADER_VALUE`,
+`USERS_FILE`, `USERS_ROWS`, `OUT_DIR_POD` (where the pod writes its files) and `AIPTS_MAX_PROCESSES` (the pod's CPU limit, which caps
+Locust's processes because a container reports the host's core count).

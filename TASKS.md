@@ -14,7 +14,7 @@ Everything below runs locally and is covered by tests (262) and CI. What follows
 - [ ] First run on a **real staging service** (real auth, real data shape, real limits) and write down what was wrong, then calibrate the thresholds that are guesses today (throttling, saturation, regression, plan review, breakpoint windows).
 
 ### Should do next
-- [ ] Kubernetes runner: Job per run, Locust master/workers on the cluster, namespace isolation (quota, limits, network policy), image digest in `metadata.json`, artifacts to S3/Spaces, cross-process stop. (Deferred until a deploy is wanted; Terraform with it.)
+- [~] Kubernetes runner: **done and verified on a local kind cluster** (a Job per run, a Secret owned by the Job, non-root/read-only/no-token pod, quota, limits, NetworkPolicy and RBAC manifests, cancel deletes the Job, artifacts and metadata back, cleanup). Open: a real managed cluster and registry, an API running inside the cluster (Deployment + ServiceAccount), several pods per test (Locust master/workers across pods), NetworkPolicy enforcement check, image digest in `metadata.json`, artifacts to S3/Spaces. Terraform stays deferred.
 - [ ] Jira: a real webhook (needs a public URL), issue status transitions, update one comment in place instead of adding new ones, Confluence check on a site that has it, publishing the report to Confluence.
 - [ ] Real evaluation set: 30-50 cases from real Jira issues, RCA accuracy, run it in CI against a model with a pass-rate gate.
 - [ ] RCA that queries metrics itself (whitelisted tools), database and connection-pool metrics, a separate findings table and the remaining tables (`services`, `agent_runs`, `test_artifacts`...).

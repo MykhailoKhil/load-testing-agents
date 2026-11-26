@@ -5,6 +5,7 @@ import platform
 import subprocess
 from datetime import datetime, timezone
 
+from app.config import settings
 from app.execution.locust import ROOT, processes_needed, template_hash
 from app.execution.policy import TARGETS
 from app.schemas.execution_spec import TestRunSpec
@@ -37,6 +38,8 @@ def build_metadata(run_id: str, spec: TestRunSpec, status: str, started_at: date
             "base_url": target.base_url, "max_tps": target.max_tps, "max_duration_seconds": target.max_duration_seconds,
             "auth_type": target.auth_type, "sandbox": target.sandbox, "openapi": bool(target.openapi_url)},
         "processes": {"wanted": wanted, "used": used},
+        "execution": {"backend": settings.EXECUTION_BACKEND,
+                      **({"namespace": settings.K8S_NAMESPACE, "image": settings.K8S_IMAGE} if settings.EXECUTION_BACKEND == "kubernetes" else {})},
         "plan_approved_by": plan_approved_by,
         "execution_approved_by": approved_by,
         "started_at": started_at.isoformat() if started_at else None,

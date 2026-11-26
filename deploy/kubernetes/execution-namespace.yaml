@@ -1,0 +1,66 @@
+# The namespace where load-test pods run, with limits so a runaway test cannot take the cluster:
+#   kubectl apply -f deploy/kubernetes/execution-namespace.yaml
+# Then set on the API: EXECUTION_BACKEND=kubernetes, K8S_IMAGE=<the image of the API, pushed to a registry the cluster can pull>,
+# and K8S_KUBECONFIG (or run the API inside the cluster with the ServiceAccount below).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aipts-exec
+  labels:
+    pod-security.kubernetes.io/enforce: restricted     # the Job pods already meet "restricted"; nothing else may be looser here
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: aipts-exec-quota, namespace: aipts-exec}
+spec:
+  hard:
+    pods: "6"                  # at most this many load-test pods at once (also set MAX_PARALLEL_RUNS)
+    limits.cpu: "12"
+    limits.memory: 24Gi
+    count/jobs.batch: "20"
+    secrets: "30"
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: aipts-exec-limits, namespace: aipts-exec}
+spec:
+  limits:
+    - type: Container
+      max: {cpu: "8", memory: 8Gi}                       # no single pod may take more than this
+      default: {cpu: "1", memory: 1Gi}
+      defaultRequest: {cpu: "1", memory: 1Gi}
+---
+# Load-test pods: no inbound traffic; outbound to anything except the cloud metadata service (and link-local in general).
+# Narrow the egress to your targets' addresses if you can. (Enforced only if the cluster's network plugin supports NetworkPolicy.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: aipts-exec-network, namespace: aipts-exec}
+spec:
+  podSelector: {matchLabels: {app: aipts-load}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{namespaceSelector: {}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.0.0/16]}}]
+---
+# For an API running INSIDE the cluster: what it needs, and nothing else, in this namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aipts-api, namespace: aipts-exec}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aipts-api, namespace: aipts-exec}
+rules:
+  - {apiGroups: ["batch"], resources: ["jobs"], verbs: ["create", "get", "list", "delete"]}
+  - {apiGroups: [""], resources: ["secrets"], verbs: ["create", "delete", "patch"]}
+  - {apiGroups: [""], resources: ["pods"], verbs: ["list", "get"]}
+  - {apiGroups: [""], resources: ["pods/log"], verbs: ["get"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aipts-api, namespace: aipts-exec}
+subjects: [{kind: ServiceAccount, name: aipts-api, namespace: aipts-exec}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aipts-api}

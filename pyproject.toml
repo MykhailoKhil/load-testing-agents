@@ -15,6 +15,7 @@ dependencies = [
     "httpx",
     "locust",
     "psutil",
+    "kubernetes",
 ]
 
 [project.optional-dependencies]

@@ -9,7 +9,8 @@ from app.auth import Principal, actor_name, require
 from app.config import settings
 from app.db.models import AuditLog, TestRun
 from app.db.session import get_session
-from app.execution.locust import run_locust, stop, template_hash
+from app.execution import runner as runner_module
+from app.execution.locust import template_hash
 from app.execution.policy import TARGETS, Approval, PolicyError, resolve_auth, resolve_users, validate_execution_policy
 from app.schemas.execution_spec import TestRunSpec
 from app.services.baseline import set_baseline
@@ -149,7 +150,11 @@ def approve_execution(run_id: str, body: Actor = Actor(), who: Principal = Depen
 
 
 def get_runner():
-    return run_locust
+    return runner_module.select_runner()
+
+
+def stop(run_id: str) -> bool:
+    return runner_module.stop(run_id)
 
 
 @router.post("/{run_id}/start", status_code=202)

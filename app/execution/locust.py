@@ -96,7 +96,9 @@ def processes_needed(spec: TestRunSpec) -> tuple[int, int]:
     """(wanted, used): Locust processes the peak load needs, and what this machine/plan allows."""
     peak = max(s.target_tps for s in spec.stages)  # one virtual user is about one TPS
     wanted = max(1, math.ceil(peak / USERS_PER_PROCESS))
-    return wanted, max(1, min(wanted, spec.workers, os.cpu_count() or 1))
+    # AIPTS_MAX_PROCESSES: in a container os.cpu_count() is the HOST's core count, not the pod's CPU limit
+    cores = int(os.getenv("AIPTS_MAX_PROCESSES") or os.cpu_count() or 1)
+    return wanted, max(1, min(wanted, spec.workers, cores))
 
 
 # What the Locust child gets from our environment. Not the API keys, database URL or tokens of this server:
@@ -115,11 +117,17 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
+_FROM_TARGET = object()  # "look it up in the target registry" (the default); None means "none"
+
+
+def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path, *, auth=_FROM_TARGET, users=_FROM_TARGET) -> dict:
     """Run the approved spec against base_url (from the server-side target registry, never the spec).
 
     One process for small loads; for bigger ones a Locust master plus worker processes on this machine
     (one per core at most), so a laptop can drive more than a single core allows.
+
+    `auth` ((header, value) or None) and `users` ((csv path, rows) or None) are looked up in the target registry unless given:
+    the Kubernetes Job passes them in, because the pod has no registry.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     duration = sum(s.duration_seconds for s in spec.stages)
@@ -141,10 +149,12 @@ def run_locust(spec: TestRunSpec, base_url: str, out_dir: Path) -> dict:
     for old in out_dir.glob("open_model-*.json"):  # counters of an earlier run in the same directory
         old.unlink()
     target = TARGETS.get(spec.target_id)
-    users = resolve_users(target, spec) if target else None
+    if users is _FROM_TARGET:
+        users = resolve_users(target, spec) if target else None
     if users:
         env["USERS_FILE"] = users[0]
-    auth = resolve_auth(target) if target else None
+    if auth is _FROM_TARGET:
+        auth = resolve_auth(target) if target else None
     if auth:  # only the subprocess environment ever sees the secret
         env["AUTH_HEADER_NAME"], env["AUTH_HEADER_VALUE"] = auth
     master = subprocess.Popen(master_cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
