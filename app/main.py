@@ -10,8 +10,25 @@ from app.services import jira_poll
 from app.services.jobs import Worker
 
 
+PLACEHOLDER = "change-me"  # the value .env.example ships with
+
+
+def refuse_placeholder_secrets() -> None:
+    """A shared server must not start with the example secrets. SQLite (demos, tests) is exempt."""
+    from app.db.session import engine
+
+    if engine.dialect.name == "sqlite":
+        return
+    bad = [name for name, value in (("API_KEY", settings.API_KEY), ("JIRA_WEBHOOK_SECRET", settings.JIRA_WEBHOOK_SECRET),
+                                    ("the database password (POSTGRES_PASSWORD)", settings.DATABASE_URL)) if PLACEHOLDER in value]
+    if bad:
+        raise RuntimeError(f"refusing to start: {', '.join(bad)} still has the placeholder value from .env.example; "
+                           f"set a real secret (python3 -c \"import secrets;print(secrets.token_urlsafe(32))\")")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    refuse_placeholder_secrets()
     init_db()
     worker = None
     if settings.WORKER_MODE == "thread":

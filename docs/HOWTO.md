@@ -203,6 +203,8 @@ peak you will plan, and keep it close to the target. Distributed load across mac
    cp .env.example .env && chmod 600 .env        # edit: API_KEY, POSTGRES_PASSWORD, LLM, JIRA_*, TARGETS_FILE=/srv/config/targets.json
    cp config/targets.example.json config/targets.json     # edit; users CSV and OpenAPI files go in config/ too
    ```
+   The API **refuses to start** while `API_KEY`, `JIRA_WEBHOOK_SECRET` or the database password still has the `change-me`
+   value from `.env.example`.
    `config/` is mounted read-only into the container as `/srv/config`, so paths in the targets file look like
    `/srv/config/orders-test-users.csv`. **Set `POSTGRES_PASSWORD` before the first start**: afterwards it cannot be changed
    by editing `.env`.
@@ -233,9 +235,14 @@ peak you will plan, and keep it close to the target. Distributed load across mac
 6. **Back up the database** (do this on a schedule, and before every upgrade)
    ```bash
    docker compose exec -T db pg_dump -U aipts aipts > backup-$(date +%F).sql
-   # restore into an empty database:
-   docker compose exec -T db psql -U aipts aipts < backup-2026-11-26.sql
    ```
+   **Restore** on a fresh server (tested: a run created before the backup was there after the restore, and the migration version was kept):
+   ```bash
+   docker compose up -d db                                   # an empty database
+   docker compose exec -T db psql -U aipts aipts < backup-2026-11-26.sql
+   GIT_SHA=$(git rev-parse HEAD) docker compose up -d        # the API starts on the restored data
+   ```
+   On a server that already has data, `docker compose down -v` first (this deletes it), so the restore starts from empty.
 7. **Upgrade**
    ```bash
    git pull
