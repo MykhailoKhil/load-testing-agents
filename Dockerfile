@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 WORKDIR /srv
 # Exact versions with hashes (regenerate with scripts/lock.sh): the image is the same every time it is built.
 COPY requirements.lock .
